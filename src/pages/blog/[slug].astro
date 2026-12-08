@@ -1,0 +1,104 @@
+---
+import { sized, srcset } from '@/lib/images';
+import { translator } from '../../lib/i18n';
+import PostCard from '../../components/PostCard.astro';
+import ProductList from '../../components/ProductList.astro';
+import { productsFor } from '../../lib/products';
+import Base from '../../layouts/Base.astro';
+import { api, ApiError, emptyPage, safe, unwrapPost } from '../../lib/api';
+import { formatDate, localize, pathsOf, personName, postImage, postSummary, postUrl, readingTime } from '../../lib/format';
+import { clean, jsonLd } from '../../lib/html';
+import type { Post } from '../../lib/types';
+
+const t = translator(Astro.locals.lang);
+const { apiLang, prefix, lang, site, currency } = Astro.locals;
+let post: Post;
+try {
+  const res = await api.post(Astro.params.slug!, apiLang);
+  // Asked for by its address in another language: go to this language's address.
+  if (res.redirectTo && res.redirectTo !== Astro.params.slug) return Astro.redirect(localize(prefix, postUrl(res.redirectTo)) + Astro.url.search, 301);
+  post = unwrapPost(res);
+  Astro.locals.paths = pathsOf(post, site?.languages ?? { default: lang, available: [lang] }, postUrl);
+} catch (err) {
+  if (err instanceof ApiError && err.status === 404) return Astro.rewrite('/404');
+  throw err;
+}
+
+const image = postImage(post);
+const author = personName(post.writer) ?? personName(post.author);
+const read = readingTime(post.content, t);
+void safe(api.products(apiLang), []); // in flight while the list below loads
+const more = (await safe(api.posts({ limit: 4 }, apiLang), emptyPage<Post>())).data.filter((p) => p.slug !== post.slug).slice(0, 3);
+const blogLabel = t('Journal');
+const url = new URL(prefix + `/blog/${post.slug}`, Astro.site).href;
+const schema = jsonLd({
+  '@context': 'https://schema.org',
+  '@type': 'BlogPosting',
+  headline: post.title,
+  description: postSummary(post) || undefined,
+  image: image ?? undefined,
+  datePublished: post.publishedAt ?? undefined,
+  dateModified: post.updatedAt,
+  author: author ? { '@type': 'Person', name: author } : undefined,
+  publisher: site ? { '@type': 'Organization', name: site.company.name, logo: site.company.logo ?? undefined } : undefined,
+  mainEntityOfPage: url,
+});
+const products = (await productsFor([post.productIds], apiLang, currency))(post.productIds);
+---
+
+<Base title={post.title} description={postSummary(post) || null} image={image} type="article" schema={[schema]}>
+  <article class="mb-20">
+    <header class="wrap pt-8 md:pt-12">
+      <div class="mx-auto max-w-[760px]">
+        <nav aria-label={t('Breadcrumb')}>
+          <ol class="flex flex-wrap items-center gap-1.5 text-[14px] text-ink-2">
+            <li><a href={prefix || '/'} class="hover:text-ink hover:underline">{t('Home')}</a></li>
+            <li class="before:mr-1.5 before:content-['›']"><a href={localize(prefix, '/blog')} class="hover:text-ink hover:underline">{blogLabel}</a></li>
+          </ol>
+        </nav>
+        {post.blogCategory && <p class="mt-6 text-[13px] font-semibold tracking-[0.08em] text-brand uppercase">{post.blogCategory.name}</p>}
+        <h1 class="mt-3 text-[34px] leading-[1.08] md:text-[52px]">{post.title}</h1>
+        {postSummary(post) && <p class="mt-4 text-[19px] leading-relaxed text-ink-2 md:text-[20px]">{postSummary(post)}</p>}
+        <p class="mt-5 flex flex-wrap items-center gap-x-2 text-[15px] text-ink-2">
+          {author && <span class="font-semibold text-ink">{author}</span>}
+          {author && <span aria-hidden="true">·</span>}
+          {post.publishedAt && <time datetime={post.publishedAt}>{formatDate(post.publishedAt, lang)}</time>}
+          {read && <><span aria-hidden="true">·</span><span>{read}</span></>}
+        </p>
+      </div>
+    </header>
+    {image && (
+      <div class="wrap mt-8 md:mt-10">
+        <img src={sized(image, 1280)} srcset={srcset(image)} sizes="(min-width: 1100px) 1100px, 100vw" alt="" fetchpriority="high" class="mx-auto aspect-[16/9] max-h-[620px] w-full max-w-[1100px] rounded-3xl object-cover" />
+      </div>
+    )}
+    <div class="wrap mt-10 md:mt-14">
+      <div class="rich prose-lg mx-auto max-w-[720px] prose-p:leading-relaxed prose-h2:mt-12 prose-h2:text-[28px] prose-img:rounded-2xl prose-li:marker:text-brand" set:html={clean(post.content)} />
+      {
+        post.tags?.length ? (
+          <ul class="mx-auto mt-10 flex max-w-[720px] flex-wrap gap-2">
+            {post.tags.map((t) => <li><a href={localize(prefix, `/blog?q=${encodeURIComponent(t)}`)} class="inline-block rounded-full bg-wash px-3.5 py-1.5 text-[14px] font-medium hover:bg-[#efe9de]">{t}</a></li>)}
+          </ul>
+        ) : null
+      }
+      {products.length > 0 && <div class="mx-auto mt-14 max-w-[720px]"><ProductList products={products} title={t('Featured in this story')} ask={`${localize(prefix, '/contact')}?addon={name}#contact`} /></div>}
+      <aside class="mx-auto mt-14 flex max-w-[720px] flex-col gap-4 rounded-3xl bg-wash p-6 sm:flex-row sm:items-center md:p-8">
+        <div class="flex-1">
+          <p class="font-display text-[22px] font-bold">{t('Ready to walk it yourself?')}</p>
+          <p class="mt-1 text-[16px] text-ink-2">{t('Tell us your dates and we will help you plan.')}</p>
+        </div>
+        <a href={localize(prefix, '/trips')} class="inline-flex h-12 shrink-0 items-center justify-center rounded-full bg-primary px-6 text-[16px] font-semibold text-primary-foreground hover:bg-primary/90">{t('Browse trips')}</a>
+      </aside>
+    </div>
+  </article>
+  {
+    more.length > 0 && (
+      <section class="wrap mb-20" aria-labelledby="more-title">
+        <h2 id="more-title" class="text-[26px] md:text-[32px]">{t('More from the journal')}</h2>
+        <ul class="mt-6 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+          {more.map((p) => <li><PostCard post={p} /></li>)}
+        </ul>
+      </section>
+    )
+  }
+</Base>

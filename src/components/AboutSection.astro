@@ -1,0 +1,96 @@
+---
+import { sized, srcset } from '@/lib/images';
+import { translator } from '../lib/i18n';
+/**
+ * A centred story block: a small heading line, a large title and
+ * rich text. Long text is clamped behind a fade with "Read more"; without JavaScript it
+ * shows in full. Filled from Wepilo's CUSTOM_TEXT homepage section.
+ */
+import { cn } from 'cn';
+import Icon from './Icon.astro';
+import { buttonVariants } from './ui/button';
+import { textOrHtml } from '../lib/html';
+
+interface Props {
+  eyebrow?: string | null;
+  title?: string | null;
+  /** Plain text (blank line between paragraphs) or HTML. */
+  body?: string | null;
+  image?: string | null;
+  cta?: { label: string; href: string } | null;
+  /** Height in px the text is clamped to before "Read more". */
+  clamp?: number;
+  class?: string;
+}
+const { eyebrow, title, body, image, cta, clamp = 220, class: className } = Astro.props;
+const html = textOrHtml(body);
+const t = translator(Astro.locals.lang);
+---
+
+<section class={cn('wrap', className)} data-about>
+  <div class="mx-auto max-w-[920px] text-center">
+    {
+      eyebrow && (
+        <p class="text-[13px] font-semibold tracking-[0.14em] text-brand uppercase">{eyebrow}</p>
+      )
+    }
+    {title && <h2 class="mt-4 text-[32px] leading-[1.08] md:text-[48px]">{title}</h2>}
+    {
+      html && (
+        <div class="relative mt-8">
+          <div
+            class="rich mx-auto text-[17px] leading-[1.75] text-ink-2 prose-p:my-4 prose-strong:text-ink prose-a:text-brand md:text-[18px]"
+            style={`--clamp:${clamp}px`}
+            data-about-text
+            set:html={html}
+          />
+          <button
+            type="button"
+            hidden
+            aria-expanded="false"
+            class="group/more mt-4 inline-flex items-center gap-2 rounded-full px-2 py-1 text-[16px] font-semibold text-brand hover:text-brand-dark"
+            data-about-more
+            data-more={t('Read more')}
+            data-less={t('Read less')}
+          >
+            <span data-label>{t('Read more')}</span>
+            <Icon name="plus-circle" class="size-6 transition-transform duration-300 group-aria-expanded/more:rotate-45" />
+          </button>
+        </div>
+      )
+    }
+    {cta && <a href={cta.href} class={cn(buttonVariants({ size: 'lg' }), 'mt-8 h-10 rounded-full px-5 text-[15px]')}>{cta.label}</a>}
+  </div>
+  {image && <img src={sized(image, 1280)} srcset={srcset(image)} sizes="(min-width: 1100px) 1100px, 100vw" alt="" loading="lazy" class="mx-auto mt-12 aspect-[21/9] w-full max-w-[1100px] rounded-3xl object-cover" />}
+</section>
+
+<style>
+  [data-about-text][data-clamped] {
+    max-height: var(--clamp);
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  }
+</style>
+
+<script>
+  for (const box of document.querySelectorAll<HTMLElement>('[data-about]')) {
+    const text = box.querySelector<HTMLElement>('[data-about-text]');
+    const more = box.querySelector<HTMLButtonElement>('[data-about-more]');
+    if (!text || !more) continue;
+    const limit = parseFloat(getComputedStyle(text).getPropertyValue('--clamp')) || 220;
+    // Clamp only when there is enough left over to be worth a button.
+    if (text.scrollHeight < limit + 60) continue;
+    text.dataset.clamped = '';
+    more.hidden = false;
+    more.addEventListener('click', () => {
+      const open = more.getAttribute('aria-expanded') !== 'true';
+      more.setAttribute('aria-expanded', String(open));
+      more.querySelector('[data-label]')!.textContent = (open ? more.dataset.less : more.dataset.more) ?? '';
+      if (open) delete text.dataset.clamped;
+      else {
+        text.dataset.clamped = '';
+        box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }
+    });
+  }
+</script>

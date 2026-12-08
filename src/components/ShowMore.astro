@@ -1,0 +1,66 @@
+---
+import { translator } from '../lib/i18n';
+/**
+ * "Show more" across a thin line, for result lists. It is a plain link to the next
+ * page (which renders every result so far), so it works without JavaScript and can be
+ * crawled. With JavaScript it fetches that page and appends the new items in place.
+ */
+import { cn } from 'cn';
+import { buttonVariants } from './ui/button';
+interface Props {
+  /** URL of the next, longer page. */
+  href: string;
+  /** CSS selector of the list to append to; its children are the items. */
+  target: string;
+  label?: string;
+}
+const { href, target, label = translator(Astro.locals.lang)('Show more') } = Astro.props;
+---
+
+<div class="relative mt-12 flex justify-center" data-show-more data-target={target}>
+  <span class="absolute inset-x-0 top-1/2 h-px bg-line" aria-hidden="true"></span>
+  <a
+    href={href}
+    class={cn(
+      buttonVariants({ variant: 'outline' }),
+      'relative h-11 rounded-full border-2 border-brand bg-background px-7 text-[15px] font-semibold text-brand shadow-[0_0_0_8px_var(--background)] hover:bg-brand/5 hover:text-brand aria-busy:opacity-60',
+    )}
+    data-show-more-link
+  >
+    {label}
+  </a>
+</div>
+
+<script>
+  for (const box of document.querySelectorAll<HTMLElement>('[data-show-more]')) {
+    box.addEventListener('click', async (e) => {
+      const link = (e.target as Element).closest<HTMLAnchorElement>('[data-show-more-link]');
+      if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      if (link.ariaBusy === 'true') return;
+      link.ariaBusy = 'true';
+      try {
+        const res = await fetch(link.href, { headers: { accept: 'text/html' } });
+        if (!res.ok) throw new Error(String(res.status));
+        const next = new DOMParser().parseFromString(await res.text(), 'text/html');
+        const sel = box.dataset.target!;
+        const list = document.querySelector<HTMLElement>(sel);
+        // HTMLElement, not Element: the Worker types in this project redefine Element.
+        const items = Array.from(next.querySelector<HTMLElement>(sel)?.children ?? []) as HTMLElement[];
+        if (!list) throw new Error('no list');
+        const first = items[list.children.length] as HTMLElement | undefined;
+        for (const item of items.slice(list.children.length)) list.appendChild(item);
+        history.replaceState(history.state, '', link.href);
+        // Swap in the next page's button, or drop it when there is nothing left.
+        const more = next.querySelector('[data-show-more] [data-show-more-link]') as HTMLAnchorElement | null;
+        if (more) link.href = more.href;
+        else box.remove();
+        first?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
+      } catch {
+        location.href = link.href;
+      } finally {
+        link.ariaBusy = 'false';
+      }
+    });
+  }
+</script>

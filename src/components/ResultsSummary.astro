@@ -1,0 +1,19 @@
+---
+/** "14 trips: Trekking, Annapurna" with a link to clear everything. */
+interface Props {
+  count: number;
+  noun: [string, string];
+  /** What is chosen, in words. */
+  labels?: string[];
+  clearHref?: string | null;
+  clearLabel?: string;
+}
+const { count, noun, labels = [], clearHref, clearLabel = 'Clear all' } = Astro.props;
+---
+
+<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1" aria-live="polite">
+  <p class="text-[15px] text-ink-2">
+    {count} {count === 1 ? noun[0] : noun[1]}{labels.length > 0 && <>: <strong class="font-semibold text-ink">{labels.join(', ')}</strong></>}
+  </p>
+  {clearHref && <a href={clearHref} class="text-[15px] font-semibold text-ink underline underline-offset-4">{clearLabel}</a>}
+</div>

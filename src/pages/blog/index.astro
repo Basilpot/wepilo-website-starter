@@ -1,0 +1,68 @@
+---
+import { sized, srcset } from '@/lib/images';
+import { plural, translator } from '../../lib/i18n';
+import EmptyState from '../../components/EmptyState.astro';
+import Icon from '../../components/Icon.astro';
+import PageHead from '../../components/PageHead.astro';
+import Pager from '../../components/Pager.astro';
+import PostCard from '../../components/PostCard.astro';
+import Base from '../../layouts/Base.astro';
+import { api, emptyPage, safe } from '../../lib/api';
+import { formatDate, localize, postImage, postSummary, postUrl } from '../../lib/format';
+
+const t = translator(Astro.locals.lang);
+const { apiLang, prefix, lang } = Astro.locals;
+const n = Number(Astro.url.searchParams.get('page'));
+const page = Number.isInteger(n) && n > 0 ? n : 1;
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const { data: posts, pagination } = await safe(api.posts({ page, limit: 13, search: q || undefined }, apiLang), emptyPage());
+// The header calls it Journal whatever Wepilo's menu says, so the page does too.
+const title = t('Journal');
+// The newest article leads on the first page; the rest sit in a grid.
+const lead = page === 1 && !q ? posts[0] : null;
+const rest = lead ? posts.slice(1) : posts;
+---
+
+<Base title={page > 1 ? `${title} – page ${page}` : title} robots={q ? 'noindex, follow' : null}>
+  <PageHead title={title} intro={t('Trip planning, seasons, packing lists and stories from the road.')}>
+    <form method="get" role="search" class="mt-6 flex h-12 max-w-[460px] items-center gap-2 rounded-full border border-line bg-background pr-1.5 pl-4 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40">
+      <Icon name="search-default" class="size-5 text-ink-2" />
+      <label for="post-q" class="sr-only">{t('Search articles')}</label>
+      <input id="post-q" type="search" name="q" value={q} placeholder={t('Search articles')} class="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-ink-2" />
+      <button type="submit" class="h-9 rounded-full bg-primary px-4 text-[15px] font-semibold text-primary-foreground hover:bg-primary/90">{t('Search')}</button>
+    </form>
+  </PageHead>
+
+  <div class="wrap mt-10 mb-20 md:mt-14">
+    {q && <p class="mb-6 text-[16px] text-ink-2">{plural(t, pagination.total, '{n} article for “{q}”', '{n} articles for “{q}”').replace('{q}', q)} · <a href={localize(prefix, '/blog')} class="font-semibold text-ink underline underline-offset-4">{t('Clear')}</a></p>}
+    {
+      lead && (
+        <article class="group/l relative mb-14 grid overflow-hidden rounded-3xl bg-wash md:grid-cols-[1.25fr_1fr]">
+          <div class="aspect-[16/10] overflow-hidden md:aspect-auto md:min-h-[380px]">
+            {postImage(lead) && <img src={sized(postImage(lead), 1280)} srcset={srcset(postImage(lead), 1600)} sizes="(min-width: 1024px) 60vw, 100vw" alt="" fetchpriority="high" class="size-full object-cover transition-transform duration-500 group-hover/l:scale-[1.03]" />}
+          </div>
+          <div class="flex flex-col justify-center p-6 md:p-10">
+            <p class="text-[12px] font-semibold tracking-[0.08em] text-ink-2 uppercase">
+              {t('Latest')}{lead.publishedAt && <> · {formatDate(lead.publishedAt, lang)}</>}
+            </p>
+            <h2 class="mt-2 text-[28px] leading-tight md:text-[36px]">
+              <a href={localize(prefix, postUrl(lead.slug))} class="after:absolute after:inset-0 group-hover/l:underline">{lead.title}</a>
+            </h2>
+            {postSummary(lead) && <p class="mt-3 line-clamp-3 text-[17px] text-ink-2">{postSummary(lead)}</p>}
+            <span class="mt-6 text-[15px] font-semibold underline decoration-brand decoration-2 underline-offset-[6px]">{t('Read the article')}</span>
+          </div>
+        </article>
+      )
+    }
+    {
+      rest.length ? (
+        <ul class="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+          {rest.map((p) => <li><PostCard post={p} level="h2" /></li>)}
+        </ul>
+      ) : (
+        !lead && <EmptyState title={q ? t('No articles match') : t('No articles yet')} text={q ? t('Try another word.') : t('New articles are on their way.')} action={q ? { label: t('See all articles'), href: localize(prefix, '/blog') } : null} />
+      )
+    }
+    <Pager page={pagination.page} totalPages={pagination.totalPages} url={Astro.url} />
+  </div>
+</Base>

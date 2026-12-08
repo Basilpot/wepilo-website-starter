@@ -1,0 +1,45 @@
+---
+import { plural, translator } from '../../lib/i18n';
+import PageHead from '../../components/PageHead.astro';
+import PhotoTile from '../../components/PhotoTile.astro';
+import Base from '../../layouts/Base.astro';
+import { api, emptyPage, safe } from '../../lib/api';
+import { destinationUrl, localize } from '../../lib/format';
+import type { Taxon, Trip } from '../../lib/types';
+
+const t = translator(Astro.locals.lang);
+const { apiLang, prefix, site } = Astro.locals;
+const [places, tripsPage] = await Promise.all([
+  safe(api.locations(apiLang), [] as Taxon[]),
+  safe(api.trips({ limit: 50 }, apiLang), emptyPage<Trip>()),
+]);
+const title = site?.homepage.find((s) => s.type === 'DESTINATIONS')?.title ?? t('Destinations');
+const trips = (n: number) => plural(t, n, '{n} trip', '{n} trips');
+const count = (id: number) => tripsPage.data.filter((t) => [t.country?.id, t.region?.id, t.city?.id].includes(id)).length;
+
+// Countries, then regions, then cities; places with the most trips first.
+const groups = (['COUNTRY', 'REGION', 'CITY'] as const)
+  .map((type) => ({
+    label: { COUNTRY: t('Countries'), REGION: t('Regions'), CITY: t('Cities') }[type],
+    items: places.filter((p) => p.type === type && count(p.id) > 0).sort((a, b) => count(b.id) - count(a.id) || a.name.localeCompare(b.name)),
+  }))
+  .filter((g) => g.items.length);
+---
+
+<Base title={title}>
+  <PageHead title={title} intro={t('Mountains, valleys, cities and national parks: every place our trips go.')} />
+  <div class="wrap mt-10 mb-20 grid gap-14 md:mt-14">
+    {
+      groups.map((g) => (
+        <section aria-labelledby={`g-${g.label}`}>
+          <h2 id={`g-${g.label}`} class="text-[24px] md:text-[28px]">{g.label}</h2>
+          <ul class="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 md:gap-6">
+            {g.items.map((p) => (
+              <li><PhotoTile href={localize(prefix, destinationUrl(p.handle))} name={p.name} image={p.image} note={trips(count(p.id))} /></li>
+            ))}
+          </ul>
+        </section>
+      ))
+    }
+  </div>
+</Base>

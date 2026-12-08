@@ -1,0 +1,138 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/typography';
+@import '@fontsource-variable/rubik';
+@import '@fontsource-variable/google-sans/opsz.css';
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/*
+  ---break---
+*/
+@custom-variant dark (&:is(.dark *));
+
+/*
+  Site theme. White ground, warm near-black ink, and Wepilo's blue (same as wepilo.app)
+  as the one accent for actions. Rubik for h1 and h2.
+*/
+@theme {
+  /* Google Sans for text; Rubik for h1, h2 and the wordmark. */
+  --font-sans: 'Google Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Rubik Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #1b1712;
+  --color-ink-2: #6b6459;
+  --color-line: #e8e3d9;
+  --color-wash: #f6f2ea;
+  /* Wepilo's primary, from wepilo.app. */
+  --color-brand: oklch(58% 0.2 262);
+  --color-brand-dark: oklch(50% 0.2 262);
+  /* Review stars only. */
+  --color-star: #f4a51c;
+  /* Difficulty, easy → extreme: a bright shade for the bars, a darker one for text on white. */
+  --color-easy: #2aa36b;
+  --color-easy-ink: #17703f;
+  --color-moderate: #f4a51c;
+  --color-moderate-ink: #9a5b00;
+  --color-hard: #f0662a;
+  --color-hard-ink: #b93d0b;
+  --color-extreme: #d92d3a;
+  --color-extreme-ink: #a81d29;
+  --color-good: #1d7a4c;
+  --color-warn: #b45309;
+
+  --shadow-soft: 0 1px 2px rgb(27 23 18 / 0.05), 0 8px 24px rgb(27 23 18 / 0.08);
+  --shadow-bar: 0 1px 0 rgb(27 23 18 / 0.06), 0 6px 18px rgb(27 23 18 / 0.06);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 6rem;
+    @apply font-sans;
+  }
+  body {
+    @apply font-sans text-[16px] leading-normal antialiased bg-background text-foreground;
+  }
+  h1, h2 {
+    @apply font-display font-bold tracking-[-0.01em] text-balance;
+  }
+  h3 {
+    @apply font-semibold text-balance;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ink;
+  }
+  * {
+    @apply border-border outline-ring/50;
+  }
+}
+
+@utility wrap {
+  @apply mx-auto w-full max-w-[1280px] px-5 md:px-8;
+}
+/* Copy from Wepilo's editor. */
+@utility rich {
+  @apply prose max-w-none prose-h1:font-display prose-h2:font-display prose-headings:tracking-tight prose-a:decoration-brand prose-a:decoration-2 prose-a:underline-offset-4 prose-li:my-1;
+  & > :first-child { margin-top: 0; }
+  & > :last-child { margin-bottom: 0; }
+}
+/* Rows that scroll sideways on small screens without a visible scrollbar. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+/*
+  ---break---
+*/
+@theme inline {
+  --font-heading: var(--font-sans);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+/*
+  ---break---
+*/
+:root {
+  /* shadcn/ui tokens, set from the palette above. */
+  --background: #ffffff;
+  --foreground: #1b1712;
+  --card: #ffffff;
+  --card-foreground: #1b1712;
+  --popover: #ffffff;
+  --popover-foreground: #1b1712;
+  --primary: oklch(58% 0.2 262);
+  --primary-foreground: #ffffff;
+  --secondary: #f6f2ea;
+  --secondary-foreground: #1b1712;
+  --muted: #f6f2ea;
+  --muted-foreground: #6b6459;
+  --accent: #f6f2ea;
+  --accent-foreground: #1b1712;
+  --destructive: #c0362c;
+  --border: #e8e3d9;
+  --input: #e8e3d9;
+  --ring: #1b1712;
+  --radius: 0.75rem;
+}

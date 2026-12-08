@@ -1,0 +1,36 @@
+---
+import { translator } from '../lib/i18n';
+import { Pagination, PaginationContent, PaginationEllipsis, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious } from './ui/pagination';
+interface Props {
+  page: number;
+  totalPages: number;
+  url: URL;
+}
+const { page, totalPages, url } = Astro.props;
+const { prefix, path } = Astro.locals;
+const href = (n: number) => {
+  const q = new URLSearchParams(url.search);
+  if (n > 1) q.set('page', String(n));
+  else q.delete('page');
+  const s = q.toString();
+  return prefix + path + (s ? `?${s}` : '');
+};
+// First, last and two either side of the current page; gaps become an ellipsis.
+const t = translator(Astro.locals.lang);
+const pages = Array.from({ length: totalPages }, (_, i) => i + 1).filter((n) => n === 1 || n === totalPages || Math.abs(n - page) <= 2);
+const withGaps = pages.flatMap((n, i) => (i && n - pages[i - 1] > 1 ? ['gap', n] : [n])) as (number | 'gap')[];
+---
+
+{
+  totalPages > 1 && (
+    <Pagination className="mt-12">
+      <PaginationContent>
+        {page > 1 && <PaginationItem><PaginationPrevious href={href(page - 1)} rel="prev" text={t('Previous')} aria-label={t('Go to previous page')} /></PaginationItem>}
+        {withGaps.map((n) => (
+          <PaginationItem>{n === 'gap' ? <PaginationEllipsis /> : <PaginationLink href={href(n)} isActive={n === page}>{n}</PaginationLink>}</PaginationItem>
+        ))}
+        {page < totalPages && <PaginationItem><PaginationNext href={href(page + 1)} rel="next" text={t('Next')} aria-label={t('Go to next page')} /></PaginationItem>}
+      </PaginationContent>
+    </Pagination>
+  )
+}

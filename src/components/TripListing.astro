@@ -1,0 +1,110 @@
+---
+import EmptyState from './EmptyState.astro';
+import DifficultyMeter from './DifficultyMeter.astro';
+import ListingCard from './ListingCard.astro';
+import ShowMore from './ShowMore.astro';
+import ResultsSummary from './ResultsSummary.astro';
+import FilterBar from './explore/FilterBar';
+import { SORTS, loadExplore, searchTrips, sortOptions, sortTrips } from '../lib/explore';
+import { translator } from '../lib/i18n';
+import { activeLabels, matches, readState, type Facet } from '../lib/facets';
+import { formatPrice, localize, tripImage, tripUrl } from '../lib/format';
+import type { Taxon } from '../lib/types';
+
+/**
+ * The explore page for trips: filter bar, results line, cards, pages. A category or a
+ * place can be fixed by the page (/trips/category/trekking, /destinations/pokhara);
+ * its filter then leaves the bar.
+ */
+interface Props {
+  fixedCategory?: Taxon;
+  fixedPlace?: Taxon;
+}
+const { fixedCategory, fixedPlace } = Astro.props;
+const { apiLang, prefix, path, currency, lang } = Astro.locals;
+const t = translator(lang);
+const symbol = new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? '';
+const url = Astro.url;
+const PER_PAGE = 12;
+
+const { trips, facets: allFacets, index, tagsOf } = await loadExplore(apiLang);
+const fixed: Record<string, string[]> = {};
+if (fixedCategory) fixed.category = [fixedCategory.handle];
+if (fixedPlace) fixed.where = [fixedPlace.handle];
+const fixedFacets = allFacets.filter((f) => f.key in fixed);
+const facets = allFacets
+  .filter((f) => !(f.key in fixed))
+  .map((f): Facet => (f.kind === 'range' && symbol ? { ...f, prefix: symbol } : f));
+
+const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+const sort = SORTS.some(([v]) => v === url.searchParams.get('sort')) ? url.searchParams.get('sort')! : 'popular';
+const n = Number(url.searchParams.get('page'));
+const state = readState(url.searchParams, facets);
+
+// Search and the page's fixed filter narrow the pool; the bar's counts are over that pool.
+const pool = searchTrips(trips, q).filter((t) => matches(index(t), fixedFacets, fixed));
+const items = pool.map(index);
+const results = sortTrips(pool.filter((_, i) => matches(items[i], facets, state)), sort);
+const totalPages = Math.max(1, Math.ceil(results.length / PER_PAGE));
+const page = Number.isInteger(n) && n > 0 ? Math.min(n, totalPages) : 1;
+// "Show more" pages are cumulative: ?page=2 shows the first 24.
+const shown = results.slice(0, page * PER_PAGE);
+const nextHref = (() => {
+  const u = new URL(url);
+  u.searchParams.set('page', String(page + 1));
+  return prefix + path + u.search;
+})();
+
+const labels = [...(q ? [`“${q}”`] : []), ...activeLabels(facets, state, (x) => formatPrice(x, currency) ?? String(x), t)];
+const clearHref = labels.length ? prefix + path : null;
+const noun: [string, string] = [t('trip'), t('trips')];
+---
+
+<div class="wrap mt-6 md:mt-8" data-listing>
+  <FilterBar
+    client:load
+    action={prefix + path}
+    facets={facets}
+    items={items}
+    state={state}
+    q={q}
+    sort={sort}
+    sorts={sortOptions(t)}
+    lang={lang}
+    noun={noun}
+    chips={['where', 'category', 'days', 'level', 'price']}
+  />
+
+  <div class="mt-4">
+    <ResultsSummary count={results.length} noun={noun} labels={labels} clearHref={clearHref} clearLabel={t('Clear all')} />
+  </div>
+
+  {
+    shown.length ? (
+      <ul id="results" class="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {shown.map((t, i) => (
+          <li>
+            <ListingCard
+              href={localize(prefix, tripUrl(t.slug))}
+              title={t.title}
+              image={tripImage(t)}
+              badge={tagsOf(t)[0]?.name}
+              eyebrow={t.region?.name ?? t.city?.name ?? t.country?.name}
+              meta={[t.duration, t.tripCategory?.name]}
+              price={formatPrice(t.price, currency)}
+              eager={i < 4 && page === 1}
+            >
+              <DifficultyMeter slot="footer" level={t.difficultyLevel} />
+            </ListingCard>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <div class="mt-5">
+        <EmptyState title={t('No trips match')} text={t('Try fewer filters or another search.')} action={clearHref ? { label: t('Clear all filters'), href: clearHref } : null} />
+      </div>
+    )
+  }
+
+  {page < totalPages && <ShowMore href={nextHref} target="#results" />}
+</div>

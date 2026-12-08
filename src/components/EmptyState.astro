@@ -1,0 +1,17 @@
+---
+/** Nothing to show: a title, a hint and an optional action. */
+interface Props {
+  title: string;
+  text?: string;
+  action?: { label: string; href: string } | null;
+}
+import { cn } from 'cn';
+import { buttonVariants } from './ui/button';
+const { title, text, action } = Astro.props;
+---
+
+<div class="rounded-3xl bg-wash px-6 py-16 text-center">
+  <p class="text-[22px] font-semibold tracking-tight">{title}</p>
+  {text && <p class="mt-2 text-ink-2">{text}</p>}
+  {action && <a href={action.href} class={cn(buttonVariants({ variant: 'outline' }), 'mt-5 h-10 rounded-full px-4 text-[15px]')}>{action.label}</a>}
+</div>

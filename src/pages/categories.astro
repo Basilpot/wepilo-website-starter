@@ -1,0 +1,25 @@
+---
+import { plural, translator } from '../lib/i18n';
+import PageHead from '../components/PageHead.astro';
+import PhotoTile from '../components/PhotoTile.astro';
+import Base from '../layouts/Base.astro';
+import { api, emptyPage, safe } from '../lib/api';
+import { categoryUrl, localize } from '../lib/format';
+
+const t = translator(Astro.locals.lang);
+const { apiLang, prefix, site } = Astro.locals;
+const [categories, trips] = await Promise.all([safe(api.categories(apiLang), []), safe(api.trips({ limit: 50 }, apiLang), emptyPage())]);
+const title = site?.homepage.find((s) => s.type === 'CATEGORIES')?.title ?? t('Trip styles');
+const count = (id: number) => trips.data.filter((t) => t.tripCategory?.id === id).length;
+---
+
+<Base title={title}>
+  <PageHead title={title} intro={t('Pick the kind of trip that suits you.')} />
+  <ul class="wrap mt-10 mb-20 grid grid-cols-2 gap-4 sm:grid-cols-3 md:mt-14 md:gap-6 lg:grid-cols-4">
+    {
+      categories.filter((c) => count(c.id) > 0).map((c) => (
+        <li><PhotoTile href={localize(prefix, categoryUrl(c.handle))} name={c.name} image={c.image} note={plural(t, count(c.id), '{n} trip', '{n} trips')} /></li>
+      ))
+    }
+  </ul>
+</Base>

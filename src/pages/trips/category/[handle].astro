@@ -1,0 +1,21 @@
+---
+import { translator } from '../../../lib/i18n';
+import PageHead from '../../../components/PageHead.astro';
+import TripListing from '../../../components/TripListing.astro';
+import Base from '../../../layouts/Base.astro';
+import { api, safe } from '../../../lib/api';
+
+const t = translator(Astro.locals.lang);
+const { apiLang, site } = Astro.locals;
+const categories = await safe(api.categories(apiLang), []);
+const category = categories.find((c) => c.handle === Astro.params.handle);
+if (!category) return Astro.rewrite('/404');
+
+const tripsLabel = site?.navigation.header.find((n) => n.href === '/trips')?.label ?? t('Trips');
+const filtered = [...Astro.url.searchParams.keys()].length > 0;
+---
+
+<Base title={category.name} description={category.description} image={category.image} robots={filtered ? 'noindex, follow' : null}>
+  <PageHead title={category.name} intro={category.description} image={category.image} crumbs={[{ label: tripsLabel, href: '/trips' }]} />
+  <TripListing fixedCategory={category} />
+</Base>

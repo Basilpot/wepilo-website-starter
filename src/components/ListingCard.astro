@@ -1,0 +1,45 @@
+---
+import { sized, srcset } from '@/lib/images';
+import { translator } from '../lib/i18n';
+/**
+ * A bordered result card for explore pages: photo with an optional badge, a small
+ * uppercase eyebrow, the title, a meta line, then a footer with the `footer` slot on
+ * the left and the price on the right. Not tied to trips: pass plain values.
+ */
+interface Props {
+  href: string;
+  title: string;
+  image?: string | null;
+  /** Small label on the photo, e.g. "Best sellers". */
+  badge?: string | null;
+  /** Uppercase line above the title, e.g. the place. */
+  eyebrow?: string | null;
+  /** Joined with dots, e.g. ["14 days", "Max 12 people"]. */
+  meta?: (string | null | undefined)[];
+  /** Formatted price; shown as "From {price}". */
+  price?: string | null;
+  priceLabel?: string;
+  heading?: 'h2' | 'h3';
+  eager?: boolean;
+}
+const { href, title, image, badge, eyebrow, meta = [], price, priceLabel = translator(Astro.locals.lang)('From'), heading: H = 'h3', eager = false } = Astro.props;
+const details = meta.filter(Boolean);
+---
+
+<article class="group/c relative flex h-full flex-col overflow-hidden rounded-2xl border border-line bg-card transition-[box-shadow,border-color] duration-200 hover:border-transparent hover:shadow-[0_10px_30px_-12px_rgb(27_23_18/0.28),0_0_0_1px_rgb(27_23_18/0.06)]">
+  <div class="relative aspect-[3/2] overflow-hidden bg-wash">
+    {image && <img src={sized(image, 640)} srcset={srcset(image, 960)} sizes="(min-width: 1024px) 400px, (min-width: 640px) 50vw, 90vw" alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" class="size-full object-cover transition-transform duration-500 group-hover/c:scale-[1.03]" />}
+    {badge && <span class="absolute top-3 left-3 rounded-md bg-ink/85 px-2 py-1 text-[13px] font-semibold text-white backdrop-blur">{badge}</span>}
+  </div>
+  <div class="flex flex-1 flex-col px-4 pt-3.5 pb-4">
+    {eyebrow && <p class="truncate text-[12px] font-semibold tracking-[0.06em] text-ink-2 uppercase">{eyebrow}</p>}
+    <H class="mt-1 text-[18px] leading-[1.25] font-semibold tracking-[-0.01em]">
+      <a href={href} class="line-clamp-2 outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-3 focus-visible:after:ring-ring/40">{title}</a>
+    </H>
+    {details.length > 0 && <p class="mt-1.5 text-[14px] text-ink-2">{details.join(' • ')}</p>}
+    <div class="mt-auto flex items-end justify-between gap-3 pt-4">
+      <slot name="footer"><span></span></slot>
+      {price && <p class="ml-auto text-[14px] text-ink-2">{priceLabel} <span class="text-[20px] font-bold tracking-tight text-ink">{price}</span></p>}
+    </div>
+  </div>
+</article>

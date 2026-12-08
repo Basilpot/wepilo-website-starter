@@ -1,0 +1,108 @@
+{
+  "framework": "svg",
+  "dir": "src/components/icons",
+  "importAlias": null,
+  "variant": "stroke",
+  "icons": {
+    "arrow-right": {
+      "name": "arrow-right",
+      "variant": "stroke"
+    },
+    "calendar-default": {
+      "name": "calendar-default",
+      "variant": "stroke"
+    },
+    "car-front-view": {
+      "name": "car-front-view",
+      "variant": "stroke"
+    },
+    "check-tick-circle": {
+      "name": "check-tick-circle",
+      "variant": "stroke"
+    },
+    "clock-default": {
+      "name": "clock-default",
+      "variant": "stroke"
+    },
+    "coffee-cup-01": {
+      "name": "coffee-cup-01",
+      "variant": "stroke"
+    },
+    "envelope-default": {
+      "name": "envelope-default",
+      "variant": "stroke"
+    },
+    "flag": {
+      "name": "flag",
+      "variant": "stroke"
+    },
+    "globe": {
+      "name": "globe",
+      "variant": "stroke"
+    },
+    "graph-bar-line": {
+      "name": "graph-bar-line",
+      "variant": "stroke"
+    },
+    "graph-trend-line-upward": {
+      "name": "graph-trend-line-upward",
+      "variant": "stroke"
+    },
+    "home-default": {
+      "name": "home-default",
+      "variant": "stroke"
+    },
+    "information-circle": {
+      "name": "information-circle",
+      "variant": "stroke"
+    },
+    "map": {
+      "name": "map",
+      "variant": "stroke"
+    },
+    "map-pin": {
+      "name": "map-pin",
+      "variant": "stroke"
+    },
+    "multiple-cross-cancel-default": {
+      "name": "multiple-cross-cancel-default",
+      "variant": "stroke"
+    },
+    "pause-circle": {
+      "name": "pause-circle",
+      "variant": "stroke"
+    },
+    "phone": {
+      "name": "phone",
+      "variant": "stroke"
+    },
+    "photo-image-default": {
+      "name": "photo-image-default",
+      "variant": "stroke"
+    },
+    "play-circle": {
+      "name": "play-circle",
+      "variant": "stroke"
+    },
+    "plus-circle": {
+      "name": "plus-circle",
+      "variant": "stroke"
+    },
+    "search-default": {
+      "name": "search-default",
+      "variant": "stroke"
+    },
+    "share-01": {
+      "name": "share-01",
+      "variant": "stroke"
+    },
+    "star": {
+      "name": "star",
+      "variant": "stroke"
+    },
+    "user-default": {
+      "name": "user-default",
+      "variant": "stroke"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+---
+import { translator } from '../../lib/i18n';
+import PageHead from '../../components/PageHead.astro';
+import TripListing from '../../components/TripListing.astro';
+import Base from '../../layouts/Base.astro';
+
+const t = translator(Astro.locals.lang);
+const { site } = Astro.locals;
+const label = site?.navigation.header.find((n) => n.href === '/trips')?.label ?? t('Trips');
+const filtered = [...Astro.url.searchParams.keys()].length > 0;
+---
+
+<Base title={label} robots={filtered ? 'noindex, follow' : null}>
+  <PageHead size="sm" title={label} intro={t('Every trip we run, with the full route day by day, dates and prices.')} />
+  <TripListing />
+</Base>

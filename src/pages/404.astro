@@ -1,0 +1,36 @@
+---
+import { translator } from '../lib/i18n';
+import Icon from '../components/Icon.astro';
+import Base from '../layouts/Base.astro';
+import { localize } from '../lib/format';
+
+const t = translator(Astro.locals.lang);
+Astro.response.status = 404;
+Astro.response.headers.set('cache-control', 'no-store');
+const { prefix } = Astro.locals;
+const links = [
+  [t('All trips'), '/trips'],
+  [t('Destinations'), '/destinations'],
+  [t('Journal'), '/blog'],
+  [t('Contact us'), '/contact'],
+];
+---
+
+<Base cta={false} title={t('Page not found')} robots="noindex" alternates={false}>
+  <div class="wrap grid min-h-[60vh] place-items-center py-20 text-center">
+    <div class="max-w-[560px]">
+      <p class="font-display text-[88px] leading-none font-extrabold text-brand md:text-[120px]">404</p>
+      <h1 class="mt-4 text-[30px] leading-tight md:text-[40px]">{t('This trail doesn’t go anywhere')}</h1>
+      <p class="mt-3 text-[17px] text-ink-2">{t('The page has moved, or never existed. Search for a trip instead:')}</p>
+      <form action={localize(prefix, '/trips')} role="search" class="mx-auto mt-6 flex h-12 max-w-[440px] items-center gap-2 rounded-full border border-line bg-background pr-1.5 pl-4 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/40">
+        <Icon name="search-default" class="size-5 text-ink-2" />
+        <label for="nf-q" class="sr-only">{t('Search trips')}</label>
+        <input id="nf-q" name="q" type="search" placeholder={t('Everest, Chitwan, Annapurna…')} class="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-ink-2" />
+        <button type="submit" class="h-9 rounded-full bg-primary px-4 text-[15px] font-semibold text-primary-foreground hover:bg-primary/90">{t('Search')}</button>
+      </form>
+      <ul class="mt-8 flex flex-wrap justify-center gap-2">
+        {links.map(([label, href]) => <li><a href={localize(prefix, href)} class="inline-block rounded-full bg-wash px-4 py-2 text-[15px] font-semibold hover:bg-[#efe9de]">{label}</a></li>)}
+      </ul>
+    </div>
+  </div>
+</Base>

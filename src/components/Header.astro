@@ -1,0 +1,82 @@
+---
+import { config } from '../config';
+import { catalog } from '../lib/catalog';
+import { destinationUrl, formatPrice, localize, tripImage, tripUrl, whatsappUrl } from '../lib/format';
+import SearchBar from './SearchBar.astro';
+import SiteHeader from './SiteHeader';
+import { plural, translator } from '../lib/i18n';
+
+/** Gathers the header's data from Wepilo; the header itself is SiteHeader (shadcn). */
+interface Props {
+  overlay?: boolean;
+}
+const { overlay = false } = Astro.props;
+const { site, prefix, path, lang, apiLang, currency } = Astro.locals;
+const brand = site?.company.name ?? config.name;
+const t = translator(lang);
+const { places, trips, country } = await catalog(apiLang);
+
+// Wepilo's header menu, minus what the two dropdowns already cover.
+const covered = (href: string) => href === '/trips' || href === '/destinations' || href === '/contact' || href.startsWith('/trips/category/');
+const links = (site?.navigation.header ?? []).filter((n) => !covered(n.href)).map((n) => ({ ...n, label: n.href === '/blog' ? t('Journal') : n.label }));
+
+const count = (n: number) => plural(t, n, '{n} trip', '{n} trips');
+const price = (n?: number | null) => formatPrice(n, currency);
+const from = (n?: number | null) => (price(n) ? t('from {price}', { price: price(n)! }) : undefined);
+const destination = (h: string) => localize(prefix, destinationUrl(h));
+
+const menus = [
+  {
+    id: 'places',
+    label: t('Destinations'),
+    lede: country ? t('Every region we guide in {country}.', { country }) : t('Every place we guide.'),
+    all: { label: t('All destinations'), href: localize(prefix, '/destinations') },
+    items: places.map((p) => ({ label: p.name, href: destination(p.handle), image: p.image, note: count(p.trips) })),
+  },
+  {
+    id: 'trips',
+    label: t('Trips'),
+    lede: t('Long trips, short tours and everything between. Our most popular trips, first.'),
+    all: { label: t('All {count}', { count: count(trips.length) }), href: localize(prefix, '/trips') },
+    layout: 'list' as const,
+    // The most popular trips; "All trips" has the rest.
+    items: trips.slice(0, 12).map((t) => ({
+      label: t.title,
+      href: localize(prefix, tripUrl(t.slug)),
+      image: tripImage(t),
+      note: [t.duration, from(t.price)].filter(Boolean).join(' · '),
+    })),
+  },
+].filter((m) => m.items.length);
+
+// WhatsApp: a "whatsapp" link in Wepilo's social settings, else the company phone.
+const whatsapp = whatsappUrl(site);
+
+const languages = site?.languages ?? { default: 'en', available: ['en'] };
+const langHref = (code: string) => {
+  const p = Astro.locals.paths?.[code] ?? path;
+  return (code === languages.default ? '' : `/${code}`) + (p === '/' && code !== languages.default ? '' : p) || '/';
+};
+const symbol = new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? '';
+const here = (href: string) => path === href || path.startsWith(href + '/');
+
+---
+
+<SiteHeader
+  client:load
+  brand={brand}
+  logo={site?.company.logo}
+  home={prefix || '/'}
+  menus={menus}
+  links={links.map((n) => ({ label: n.label, href: localize(prefix, n.href), current: here(n.href) }))}
+  contact={{ label: t('Contact'), href: localize(prefix, '/contact'), current: here('/contact') }}
+  locale={`${lang.toUpperCase()}/${currency} ${symbol}`}
+  whatsapp={whatsapp}
+  announcement={site?.announcement?.enabled && site.announcement.text.trim() ? { text: site.announcement.translations?.[lang]?.text || site.announcement.text, href: site.announcement.href } : null}
+  languages={languages.available.map((code) => ({ code, href: langHref(code), current: code === lang }))}
+  overlay={overlay}
+  lang={lang}
+>
+  <SearchBar slot="search" id="ms" tone="light" />
+  <SearchBar slot="bar" id="hs" tone="bar" />
+</SiteHeader>

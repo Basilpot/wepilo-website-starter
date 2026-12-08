@@ -1,0 +1,13 @@
+.dev.vars
+.wrangler/
+dist/
+node_modules/
+.astro/
+.vscode
+.playwright-mcp
+.impeccable
+
+# Source footage; the site serves the compressed copy in public/video
+/media/
+
+.DS_Store

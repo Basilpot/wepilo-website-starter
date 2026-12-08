@@ -1,0 +1,47 @@
+---
+import { sized, srcset } from '@/lib/images';
+import { translator } from '../lib/i18n';
+import DifficultyMeter from './DifficultyMeter.astro';
+import Icon from './Icon.astro';
+import { formatPrice, localize, tripImage, tripUrl } from '../lib/format';
+import type { Trip } from '../lib/types';
+
+interface Props {
+  trip: Pick<Trip, 'title' | 'slug' | 'images' | 'tripSeo' | 'price' | 'duration' | 'difficultyLevel' | 'tripCategory' | 'country' | 'region' | 'city' | 'averageRating'>;
+  /** Heading level inside the surrounding section. */
+  level?: 'h2' | 'h3';
+  eager?: boolean;
+}
+const { trip, level: H = 'h3', eager = false } = Astro.props;
+const { prefix, currency } = Astro.locals;
+const image = tripImage(trip);
+const place = trip.region?.name ?? trip.city?.name ?? trip.country?.name;
+const price = formatPrice(trip.price, currency);
+---
+
+<article class="group/c relative flex h-full flex-col">
+  <div class="relative aspect-[5/4] overflow-hidden rounded-[20px] bg-wash">
+    {image && <img src={sized(image, 640)} srcset={srcset(image, 960)} sizes="(min-width: 1024px) 400px, (min-width: 640px) 50vw, 90vw" alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" class="size-full object-cover transition-transform duration-500 group-hover/c:scale-[1.04]" />}
+    <div class="absolute inset-x-3 top-3 flex flex-wrap gap-1.5">
+      {trip.duration && <span class="rounded-full bg-white px-2.5 py-1 text-[13px] font-semibold text-ink">{trip.duration}</span>}
+      {trip.tripCategory && <span class="rounded-full bg-ink/70 px-2.5 py-1 text-[13px] font-medium text-white backdrop-blur">{trip.tripCategory.name}</span>}
+    </div>
+  </div>
+  <div class="flex flex-1 flex-col px-1 pt-3.5">
+    {
+      place && (
+        <p class="flex items-center gap-1 text-[14px] text-ink-2">
+          <Icon name="map-pin" class="size-3.5 shrink-0" />
+          <span class="truncate">{place}</span>
+        </p>
+      )
+    }
+    <H class="mt-1 text-[19px] leading-[1.2] font-semibold tracking-[-0.01em]">
+      <a href={localize(prefix, tripUrl(trip.slug))} class="line-clamp-2 after:absolute after:inset-0">{trip.title}</a>
+    </H>
+    <div class="mt-auto flex items-center justify-between gap-3 pt-4">
+      {trip.difficultyLevel ? <DifficultyMeter level={trip.difficultyLevel} /> : <span />}
+      {price && <p class="text-[14px] text-ink-2">{translator(Astro.locals.lang)('from')} <span class="text-[18px] font-bold text-ink">{price}</span></p>}
+    </div>
+  </div>
+</article>

@@ -1,0 +1,27 @@
+---
+/**
+ * A Pikaicons icon, inlined so it takes the text colour. Add icons with
+ * `npx pikaicons add <name>` (they land in ./icons as .svg); size with a class.
+ */
+const files = import.meta.glob<string>('./icons/*.svg', { query: '?raw', import: 'default', eager: true });
+
+interface Props {
+  /** File name in ./icons without .svg, e.g. "chevron-down". */
+  name: string;
+  class?: string;
+  /** Overrides the 2px stroke, e.g. 1.6 for large, light icons. */
+  stroke?: number;
+  /** Text for screen readers; omit for decorative icons. */
+  label?: string;
+}
+const { name, class: className = 'size-5', stroke, label } = Astro.props;
+const raw = files[`./icons/${name}.svg`];
+if (!raw) throw new Error(`Icon "${name}" not found. Add it with: npx pikaicons add ${name}`);
+
+let svg = raw.replace(/\s(width|height)="\d+"/g, '');
+if (stroke) svg = svg.replace(/stroke-width="[\d.]+"/g, `stroke-width="${stroke}"`);
+const a11y = label ? `role="img" aria-label="${label.replace(/"/g, '&quot;')}"` : 'aria-hidden="true" focusable="false"';
+svg = svg.replace('<svg', `<svg class="${className}" ${a11y}`);
+---
+
+<Fragment set:html={svg} />

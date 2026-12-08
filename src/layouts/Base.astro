@@ -1,0 +1,117 @@
+---
+import { config } from '../config';
+import { dictionary, translator } from '../lib/i18n';
+import CtaBanner from '../components/CtaBanner.astro';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import PromoPopup from '../components/PromoPopup';
+import { localize } from '../lib/format';
+import '../styles/global.css';
+
+interface Props {
+  title?: string | null;
+  description?: string | null;
+  image?: string | null;
+  imageAlt?: string | null;
+  canonical?: string | null;
+  robots?: string | null;
+  type?: 'website' | 'article';
+  /** JSON-LD strings, already escaped (see lib/html jsonLd). */
+  schema?: (string | null)[];
+  /** Set false on pages that only exist in one language (e.g. 404). */
+  alternates?: boolean;
+  /** The header sits over a full-bleed hero (homepage video) until you scroll. */
+  overlay?: boolean;
+  /** Not redesigned yet: render the page as a readable text column. */
+  plain?: boolean;
+  /** Set false to leave out the call-to-action banner above the footer. */
+  cta?: boolean;
+}
+
+const { title, description, image, imageAlt, canonical, robots, type = 'website', schema = [], alternates = true, overlay = false, plain = false, cta = true } = Astro.props;
+const { site, lang, path, prefix } = Astro.locals;
+// Wepilo's popup, in this page's language, on the pages it is set for.
+const rawPopup = site?.popup?.enabled && site.popup.image ? site.popup : null;
+const t = (rawPopup?.translations ?? {})[lang] ?? {};
+const popup =
+  rawPopup && (rawPopup.pages === 'ALL' || path === '/')
+    ? {
+        image: rawPopup.image!,
+        eyebrow: t.eyebrow || rawPopup.eyebrow,
+        title: t.title || rawPopup.title,
+        text: t.text || rawPopup.text,
+        note: t.note || rawPopup.note,
+        buttons: rawPopup.buttons.map((b) => ({ label: b.translations?.[lang]?.label || b.label, href: b.href.startsWith('/') ? localize(prefix, b.href) : b.href })),
+        delaySeconds: rawPopup.delaySeconds,
+        showAgainAfterDays: rawPopup.showAgainAfterDays,
+      }
+    : null;
+const brand = site?.company.name ?? config.name;
+const siteTitle = site?.seo.siteTitle ?? brand;
+const fullTitle = title ? (title.includes(brand) ? title : `${title} | ${brand}`) : siteTitle;
+const desc = description ?? site?.seo.description ?? site?.company.description ?? null;
+const og = image ?? site?.seo.ogImage ?? null;
+
+const languages = site?.languages ?? { default: 'en', available: ['en'] };
+const urlFor = (code: string) =>
+  new URL((code === languages.default ? '' : `/${code}`) + ((Astro.locals.paths?.[code] ?? path) === '/' && code !== languages.default ? '' : (Astro.locals.paths?.[code] ?? path)), Astro.site).href;
+const canonicalUrl = canonical ?? urlFor(lang);
+const multi = alternates && languages.available.length > 1;
+// og:locale wants language_TERRITORY.
+const ogLocale = (code: string) => ({ en: 'en_US', de: 'de_DE', es: 'es_ES', fr: 'fr_FR', it: 'it_IT', ja: 'ja_JP', ko: 'ko_KR', vi: 'vi_VN', 'zh-Hant': 'zh_TW', 'zh-Hans': 'zh_CN', zh: 'zh_CN', ne: 'ne_NP', hi: 'hi_IN' })[code] ?? code.replace('-', '_');
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>{fullTitle}</title>
+    {desc && <meta name="description" content={desc} />}
+    <meta name="robots" content={robots ?? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'} />
+    <link rel="canonical" href={canonicalUrl} />
+    {multi && languages.available.map((code) => <link rel="alternate" hreflang={code} href={urlFor(code)} />)}
+    {multi && <link rel="alternate" hreflang="x-default" href={urlFor(languages.default)} />}
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+    <meta property="og:site_name" content={brand} />
+    <meta property="og:type" content={type} />
+    <meta property="og:locale" content={ogLocale(lang)} />
+    {multi && languages.available.filter((c) => c !== lang).map((c) => <meta property="og:locale:alternate" content={ogLocale(c)} />)}
+    <meta property="og:title" content={title ?? siteTitle} />
+    {desc && <meta property="og:description" content={desc} />}
+    <meta property="og:url" content={canonicalUrl} />
+    {og && <meta property="og:image" content={og} />}
+    {og && <meta property="og:image:alt" content={imageAlt ?? title ?? siteTitle} />}
+    <meta name="twitter:card" content={og ? 'summary_large_image' : 'summary'} />
+    <meta name="twitter:title" content={title ?? siteTitle} />
+    {desc && <meta name="twitter:description" content={desc} />}
+    {og && <meta name="twitter:image" content={og} />}
+    {schema.filter(Boolean).map((s) => <script type="application/ld+json" set:html={s} />)}
+  </head>
+  <body>
+    {dictionary(lang) && <script type="application/json" id="hq-dict" set:html={JSON.stringify({ lang, dict: dictionary(lang) }).replace(/</g, '\\u003c')} />}
+    <a href="#main" class="sr-only z-[60] rounded-full bg-ink px-4 py-2 text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3">{translator(lang)('Skip to content')}</a>
+    <Header overlay={overlay} />
+    <main id="main" tabindex="-1" class="outline-none">
+      {plain ? <div class="wrap rich max-w-[880px] py-10 prose-table:text-[15px] prose-img:rounded-xl"><slot /></div> : <slot />}
+    </main>
+    {cta && <CtaBanner />}
+    <Footer />
+    <slot name="after" />
+    {popup && <PromoPopup client:idle popup={popup} lang={lang} />}
+    <script>
+      // GET forms marked data-clean-url leave empty fields out: /trips?where=pokhara, not /trips?q=&where=pokhara&category=
+      document.addEventListener('submit', (e) => {
+        const form = e.target;
+        if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-clean-url')) return;
+        const fields = Array.from(form.querySelectorAll('input, select')) as (HTMLInputElement | HTMLSelectElement)[];
+        const emptied = fields.filter((el) => el.name && !el.disabled && !el.value.trim());
+        emptied.forEach((el) => (el.disabled = true));
+        setTimeout(() => emptied.forEach((el) => (el.disabled = false)));
+      });
+    </script>
+  </body>
+</html>

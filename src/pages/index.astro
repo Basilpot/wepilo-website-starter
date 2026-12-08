@@ -1,0 +1,317 @@
+---
+import { config } from '../config';
+import { sized, srcset } from '@/lib/images';
+import { cn } from 'cn';
+import AboutSection from '../components/AboutSection.astro';
+import { plural, translator } from '../lib/i18n';
+import Icon from '../components/Icon.astro';
+import PhotoTile from '../components/PhotoTile.astro';
+import PostCard from '../components/PostCard.astro';
+import Rail from '../components/Rail';
+import RailItem from '../components/RailItem.astro';
+import SearchBar from '../components/SearchBar.astro';
+import Testimonials from '../components/Testimonials';
+import DepartureList, { type DepartureRow } from '../components/DepartureList';
+import FaqList, { type FaqRow } from '../components/FaqList';
+import { jsonLd, textOrHtml } from '../lib/html';
+import { homeSeo } from '../lib/seo';
+import TripCard from '../components/TripCard.astro';
+import { buttonVariants } from '../components/ui/button';
+import Base from '../layouts/Base.astro';
+import { api, safe } from '../lib/api';
+import { catalog } from '../lib/catalog';
+import { backgroundVideo, whatsappUrl, destinationUrl, categoryUrl, formatPrice, itemAuthor, itemLabel, itemText, localize, postUrl, stripHtml, tripUrl } from '../lib/format';
+import type { HomeItem, HomeSection, Post, Trip } from '../lib/types';
+
+/** The homepage sections as Wepilo lists them, in order, under a video hero. */
+const { site, prefix, currency, apiLang, lang } = Astro.locals;
+const t = translator(lang);
+const sections = (site?.homepage ?? []).filter((s) => s.enabled !== false).filter((s) => s.type === 'CUSTOM_TEXT' || (s.data?.length ?? 0) > 0);
+const hero = site?.homepage.find((s) => s.type === 'HERO');
+// Over 30 characters (German, say) the headline drops a size so it stays within four lines.
+const heroLong = (hero?.title ?? site?.company.name ?? '').length > 30;
+// A YouTube or Vimeo link from Wepilo replaces our own hero video; its image shows while it loads.
+const heroEmbed = backgroundVideo(hero?.videoUrl);
+// The tag rows' trips don't depend on the catalog: ask for them now, side by side with it
+// (tagTrips below makes the same requests, and api.ts hands back these in-flight ones).
+for (const s of sections) if (s.type === 'TAG_TRIPS' && s.tag) void safe(api.trips({ featuredTagId: s.tag.id, limit: s.limit ?? 12, sort: 'popular' }, apiLang), null);
+const { trips, places, styles, country } = await catalog(apiLang);
+const seo = homeSeo({ site, trips, places, country, currency, origin: Astro.site ?? Astro.url, lang });
+const bySlug = new Map(trips.map((t) => [t.slug, t]));
+const placeBy = new Map(places.map((p) => [p.handle, p]));
+const styleBy = new Map(styles.map((c) => [c.handle, c]));
+// Trip rows by tag. Wepilo's "Trips from a tag" sections place each row where it is in the
+// homepage list; one row per section, with full trip records for the cards.
+type TagRow = { tag: { id: number; name: string; slug: string; description?: string | null }; title: string; subtitle?: string | null; trips: Trip[]; more: { label: string; href: string } };
+const tagTrips = async (tagId: number, limit = 12) =>
+  (await safe(api.trips({ featuredTagId: tagId, limit, sort: 'popular' }, apiLang), { data: [] } as never)).data ?? [] as Trip[];
+const seeAll = (slug: string) => ({ label: t('See all'), href: localize(prefix, `/trips?tag=${encodeURIComponent(slug)}`) });
+type Block = HomeSection | { type: 'TAG_ROWS'; id: string; rows: TagRow[] };
+const tagSections = sections.filter((s) => s.type === 'TAG_TRIPS' && s.tag);
+let blocks: Block[];
+if (tagSections.length) {
+  const rows = new Map(
+    await Promise.all(
+      tagSections.map(async (s) => [s.id, { tag: s.tag!, title: s.title || s.tag!.name, subtitle: s.subtitle || s.tag!.description, trips: await tagTrips(s.tag!.id, s.limit ?? 12), more: seeAll(s.tag!.slug) }] as const),
+    ),
+  );
+  blocks = sections.map((s): Block => (rows.has(s.id) ? { type: 'TAG_ROWS', id: s.id, rows: [rows.get(s.id)!].filter((r) => r.trips.length) } : s));
+} else {
+  // Older setup: tags marked "Show on homepage", placed after "Where we go" (or the
+  // featured trips), with the testimonials after the first two rows.
+  const homeTags = (await safe(api.featuredTags(apiLang), [])).filter((t) => t.showOnHomepage).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const tagRails: TagRow[] = (await Promise.all(homeTags.map(async (tag) => ({ tag, title: tag.name, subtitle: tag.description, trips: await tagTrips(tag.id), more: seeAll(tag.slug) })))).filter((r) => r.trips.length);
+  const tagsAfter = sections.some((s) => s.type === 'DESTINATIONS') ? 'DESTINATIONS' : 'FEATURED_TRIPS';
+  const testimonials = tagRails.length ? sections.find((s) => s.type === 'TESTIMONIALS') : undefined;
+  blocks = sections
+    .filter((s) => s !== testimonials)
+    .flatMap((s): Block[] =>
+      s.type !== tagsAfter || !tagRails.length
+        ? [s]
+        : [s, { type: 'TAG_ROWS', id: 'tags-1', rows: tagRails.slice(0, 2) }, ...(testimonials ? [testimonials] : []), { type: 'TAG_ROWS', id: 'tags-2', rows: tagRails.slice(2) }],
+    );
+}
+// Upcoming departures and FAQs, shaped for their islands.
+type Tr = Record<string, Record<string, string | undefined>> | null | undefined;
+const pick = (tr: unknown, key: string, fallback: string) => (tr as Tr)?.[lang]?.[key] || fallback;
+const departureRows = (s: HomeSection): DepartureRow[] =>
+  (s.data ?? []).map((raw) => {
+    const d = raw as unknown as { id: number; startDate: string; endDate: string | null; price: number | null; availableSpots: number; status: DepartureRow['status']; trip: { id: number; title: string; url?: string; slug: string; image: string | null; duration: string | null; translations?: unknown } };
+    const full = bySlug.get(d.trip.slug);
+    return {
+      id: d.id,
+      start: d.startDate,
+      end: d.endDate,
+      price: formatPrice(d.price ?? full?.price, currency) ?? null,
+      seats: d.availableSpots,
+      status: d.status,
+      trip: { id: d.trip.id, title: full?.title ?? pick(d.trip.translations, 'title', d.trip.title), url: localize(prefix, tripUrl(d.trip.slug)), image: d.trip.image, duration: d.trip.duration },
+    };
+  });
+const faqRows = (s: HomeSection): FaqRow[] =>
+  (s.data ?? []).map((raw) => {
+    const f = raw as unknown as { id: string; question: string; answer: string; translations?: unknown };
+    return { id: f.id, question: pick(f.translations, 'question', f.question), answer: textOrHtml(pick(f.translations, 'answer', f.answer)) };
+  });
+// One FAQPage for search engines, from every FAQ section on the page.
+const allFaqs = sections.filter((s) => s.type === 'FAQS').flatMap(faqRows);
+const faqSchema = allFaqs.length
+  ? jsonLd({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: allFaqs.map((f) => ({ '@type': 'Question', name: f.question, acceptedAnswer: { '@type': 'Answer', text: stripHtml(f.answer) } })) })
+  : null;
+const count = (n: number) => plural(t, n, '{n} trip', '{n} trips');
+
+const href = (s: HomeSection, i: HomeItem) => {
+  const direct = i.url ?? i.href;
+  if (direct) return localize(prefix, direct);
+  const key = String(i.slug ?? i.handle ?? '');
+  return localize(prefix, { FEATURED_TRIPS: tripUrl, DESTINATIONS: destinationUrl, CATEGORIES: categoryUrl, LATEST_POSTS: postUrl }[s.type as 'FEATURED_TRIPS']?.(key) ?? '/');
+};
+const more: Record<string, { label: string; href: string }> = {
+  FEATURED_TRIPS: { label: t('See all trips'), href: '/trips' },
+  DESTINATIONS: { label: t('All destinations'), href: '/destinations' },
+  CATEGORIES: { label: t('All trips'), href: '/trips' },
+  LATEST_POSTS: { label: t('All stories'), href: '/blog' },
+};
+---
+
+<Base title={seo.title} description={seo.description} image={site?.seo.ogImage || hero?.image} imageAlt={hero?.title || `${seo.brand}: tours in ${seo.where}`} overlay schema={[jsonLd(seo.graph), faqSchema]}>
+  <section class="relative isolate flex min-h-[640px] items-end overflow-hidden bg-ink text-white md:min-h-[max(680px,min(92vh,820px))]">
+    {
+      heroEmbed ? (
+        <div class="absolute inset-0 -z-10 overflow-hidden [container-type:size]" aria-hidden="true">
+          {hero?.image && <img src={sized(hero.image, 1920)} srcset={srcset(hero.image)} sizes="100vw" alt="" class="absolute inset-0 size-full object-cover" fetchpriority="high" />}
+          {/* Sized to cover the hero at 16:9, cropping the sides or top and bottom. */}
+          <iframe
+            src={heroEmbed.src}
+            title={t('Background video')}
+            tabindex="-1"
+            allow="autoplay; encrypted-media; picture-in-picture"
+            loading="eager"
+            class="pointer-events-none absolute top-1/2 left-1/2 h-[max(100cqh,56.25cqw)] w-[max(100cqw,177.78cqh)] -translate-x-1/2 -translate-y-1/2 border-0"
+            data-hero-embed={heroEmbed.provider}
+          />
+        </div>
+      ) : config.heroVideo ? (
+        <video class="absolute inset-0 -z-10 size-full object-cover" autoplay muted loop playsinline preload="metadata" poster={config.heroVideo.poster} aria-hidden="true" data-hero-video>
+          <source src={config.heroVideo.src} type="video/mp4" />
+        </video>
+      ) : (
+        hero?.image && <img src={sized(hero.image, 1920)} srcset={srcset(hero.image)} sizes="100vw" alt="" class="absolute inset-0 -z-10 size-full object-cover" fetchpriority="high" />
+      )
+    }
+    <div class="absolute inset-0 -z-10 bg-gradient-to-r from-black/55 via-black/20 to-transparent" aria-hidden="true"></div>
+    <div class="absolute inset-x-0 bottom-0 -z-10 h-2/3 bg-gradient-to-t from-black/60 to-transparent" aria-hidden="true"></div>
+
+    <div class="wrap flex flex-col pt-32 pb-24 md:pt-40 md:pb-24">
+      {/* Grows with its content (a longer headline in another language pushes the hero taller
+          instead of sliding up under the menu); long headlines get a smaller size. */}
+      <h1 class:list={['text-white', heroLong ? 'max-w-[18ch] text-[38px] leading-[1.02] sm:text-[52px] lg:text-[64px]' : 'max-w-[13ch] text-[44px] leading-[0.98] sm:text-[60px] lg:text-[80px]']}>
+        {hero?.title ?? site?.company.name}
+      </h1>
+      {hero?.subtitle && <p class="mt-5 max-w-[46ch] text-[17px] text-white/90 md:text-[19px]">{hero.subtitle}</p>}
+      <div class="mt-8 w-full max-w-[780px]" data-hero-search>
+        <SearchBar id="hero" />
+      </div>
+    </div>
+
+    {(heroEmbed || config.heroVideo) && (
+    <button
+      type="button"
+      class="absolute right-5 bottom-5 rounded-full text-white/80 drop-shadow transition hover:text-white md:right-8"
+      aria-label={t('Pause background video')}
+      data-pause={t('Pause background video')}
+      data-play={t('Play background video')}
+      data-video-toggle
+    >
+      <span data-icon="pause"><Icon name="pause-circle" class="size-9" stroke={1.5} /></span>
+      <span data-icon="play" class="hidden"><Icon name="play-circle" class="size-9" stroke={1.5} /></span>
+    </button>
+    )}
+  </section>
+
+  {
+    blocks.map((s) => {
+      if (s.type === 'TAG_ROWS')
+        return 'rows' in s && s.rows.map((r) => (
+          <Rail client:visible lang={lang} title={r.title} subtitle={r.subtitle} more={r.more}>
+            {r.trips.map((t) => <RailItem per={4}><TripCard trip={t} /></RailItem>)}
+          </Rail>
+        ));
+      if ('rows' in s) return null;
+      const title = s.title ?? '';
+      if (s.type === 'FEATURED_TRIPS')
+        return (
+          <Rail client:visible lang={lang} title={title} subtitle={s.subtitle} more={more[s.type] && { ...more[s.type], href: localize(prefix, more[s.type].href) }}>
+            {s.data!.map((i, n) => {
+              const trip = bySlug.get(String(i.slug ?? ''));
+              return trip ? (
+                <RailItem per={4}><TripCard trip={trip} eager={n < 4} /></RailItem>
+              ) : (
+                <RailItem per={4}><a href={href(s, i)} class="font-semibold">{itemLabel(i)}{i.price != null && <> · from {formatPrice(i.price, currency)}</>}</a></RailItem>
+              );
+            })}
+          </Rail>
+        );
+
+      if (s.type === 'DESTINATIONS') {
+        const items = s.data!.map((i) => ({ i, p: placeBy.get(String(i.handle)) })).filter((x) => x.p);
+        return (
+          <Rail client:visible lang={lang} title={title} subtitle={s.subtitle} more={more[s.type] && { ...more[s.type], href: localize(prefix, more[s.type].href) }}>
+            {items.map(({ i, p }) => (
+              <RailItem per={5}>
+                <PhotoTile href={href(s, i)} name={p!.name} image={p!.image} note={count(p!.trips)} />
+              </RailItem>
+            ))}
+          </Rail>
+        );
+      }
+
+      if (s.type === 'CATEGORIES')
+        return (
+          <Rail client:visible lang={lang} title={title} subtitle={s.subtitle} more={more[s.type] && { ...more[s.type], href: localize(prefix, more[s.type].href) }}>
+            {s.data!.map((i) => {
+              const c = styleBy.get(String(i.handle));
+              return (
+                <RailItem per={5}>
+                  <PhotoTile href={href(s, i)} name={itemLabel(i)} image={c?.image} note={c ? count(c.trips) : null} />
+                </RailItem>
+              );
+            })}
+          </Rail>
+        );
+
+      if (s.type === 'TESTIMONIALS')
+        return (
+          <Testimonials
+            client:visible
+            lang={lang}
+            title={title}
+            stories={s.data!.map((i, n) => ({
+              id: i.id ?? n,
+              quote: stripHtml(itemText(i)),
+              author: itemAuthor(i) ?? t('A traveller'),
+              rating: i.rating ? Number(i.rating) : null,
+              image: (i.media as string | undefined) ?? i.image ?? null,
+              trip: itemLabel(i) || null,
+            }))}
+          />
+        );
+
+      if (s.type === 'LATEST_POSTS')
+        return (
+          <Rail client:visible lang={lang} title={title} subtitle={s.subtitle} more={more[s.type] && { ...more[s.type], href: localize(prefix, more[s.type].href) }}>
+            {s.data!.map((i) => (
+              <RailItem per={3}><PostCard post={{ ...(i as unknown as Post), title: itemLabel(i), slug: String(i.slug ?? '') }} href={href(s, i)} /></RailItem>
+            ))}
+          </Rail>
+        );
+
+      if (s.type === 'DEPARTURES')
+        return <DepartureList client:visible title={title || t('Upcoming departures')} subtitle={s.subtitle} departures={departureRows(s)} lang={lang} />;
+      if (s.type === 'FAQS')
+        return <FaqList client:visible title={title || t('Frequently asked questions')} subtitle={s.subtitle} faqs={faqRows(s)} lang={lang} ask={{ label: t('Ask us'), href: localize(prefix, '/contact') }} whatsapp={whatsappUrl(site)} />;
+      if (s.type === 'CUSTOM_TEXT')
+        return (
+          <AboutSection
+            class="mt-16 md:mt-24"
+            eyebrow={s.subtitle}
+            title={title}
+            body={s.content ?? s.body ?? s.text}
+            image={s.image}
+            cta={s.ctaLabel && s.ctaHref ? { label: s.ctaLabel, href: localize(prefix, s.ctaHref) } : null}
+          />
+        );
+      return null;
+    })
+  }
+
+</Base>
+
+<script>
+  // Respect reduced motion, and let anyone pause the looping video.
+  const video = document.querySelector<HTMLVideoElement>('[data-hero-video]');
+  const toggle = document.querySelector<HTMLButtonElement>('[data-video-toggle]');
+  if (video && toggle) {
+    const show = (playing: boolean) => {
+      toggle.setAttribute('aria-label', (playing ? toggle.dataset.pause : toggle.dataset.play) ?? '');
+      toggle.querySelector('[data-icon="pause"]')!.classList.toggle('hidden', !playing);
+      toggle.querySelector('[data-icon="play"]')!.classList.toggle('hidden', playing);
+    };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      video.removeAttribute('autoplay');
+      video.pause();
+    }
+    video.addEventListener('play', () => show(true));
+    video.addEventListener('pause', () => show(false));
+    show(!video.paused);
+    toggle.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
+  }
+
+  // A YouTube or Vimeo background: paused through each player's postMessage API. With
+  // reduced motion it isn't played at all and the picture stays.
+  const embed = document.querySelector<HTMLIFrameElement>('[data-hero-embed]');
+  if (embed && toggle) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      embed.remove();
+      toggle.remove();
+    } else {
+      const youtube = embed.dataset.heroEmbed === 'youtube';
+      const send = (play: boolean) =>
+        embed.contentWindow?.postMessage(
+          youtube ? JSON.stringify({ event: 'command', func: play ? 'playVideo' : 'pauseVideo', args: [] }) : { method: play ? 'play' : 'pause' },
+          '*',
+        );
+      let playing = true;
+      const show = () => {
+        toggle.setAttribute('aria-label', (playing ? toggle.dataset.pause : toggle.dataset.play) ?? '');
+        toggle.querySelector('[data-icon="pause"]')!.classList.toggle('hidden', !playing);
+        toggle.querySelector('[data-icon="play"]')!.classList.toggle('hidden', playing);
+      };
+      toggle.addEventListener('click', () => {
+        playing = !playing;
+        send(playing);
+        show();
+      });
+    }
+  }
+</script>

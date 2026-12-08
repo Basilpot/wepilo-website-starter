@@ -1,0 +1,49 @@
+---
+import { translator } from '../lib/i18n';
+import PageHead from '../components/PageHead.astro';
+import ProductList from '../components/ProductList.astro';
+import { productsFor } from '../lib/products';
+import Base from '../layouts/Base.astro';
+import { api, ApiError, unwrapPage } from '../lib/api';
+import { baseSlug, excerpt, formatDate, hasHtml, localize, pageUrl, pathsOf } from '../lib/format';
+import { clean } from '../lib/html';
+import type { InfoPage } from '../lib/types';
+
+/** Info pages from Wepilo (About, Terms, Privacy…): title, cover photo, readable text. */
+const t = translator(Astro.locals.lang);
+const { apiLang, prefix, lang, currency, site } = Astro.locals;
+let page: InfoPage;
+try {
+  const res = await api.page(Astro.params.slug!, apiLang);
+  if (res.redirectTo && res.redirectTo !== Astro.params.slug) return Astro.redirect(localize(prefix, pageUrl(res.redirectTo)) + Astro.url.search, 301);
+  page = unwrapPage(res);
+  Astro.locals.paths = pathsOf(page, site?.languages ?? { default: lang, available: [lang] }, pageUrl);
+} catch (err) {
+  if (err instanceof ApiError && err.status === 404) return Astro.rewrite('/404');
+  throw err;
+}
+// /contact has its own page with the form; an info page under another contact-like slug goes there too.
+if (/^contact/.test(baseSlug(page))) return Astro.redirect(localize(prefix, '/contact'), 301);
+const body = page.content ?? page.body;
+// Legal pages read better with a "last updated" line and no photo.
+const legal = /terms|privacy|policy|cookie|condition/i.test(baseSlug(page));
+const products = (await productsFor([page.productIds], apiLang, currency))(page.productIds);
+---
+
+<Base title={page.metaTitle || page.title} description={page.metaDescription || excerpt(body) || null} image={page.coverImage}>
+  <PageHead title={page.title} intro={legal ? null : page.metaDescription} image={legal ? null : page.coverImage} />
+  <article class="wrap mt-10 mb-20 md:mt-14">
+    <div class="mx-auto max-w-[720px]">
+      {legal && <p class="mb-8 text-[15px] text-ink-2">Last updated {formatDate(page.updatedAt, lang)}</p>}
+      {hasHtml(body) && <div class="rich prose-lg prose-p:leading-relaxed prose-h2:mt-12 prose-h2:text-[28px] prose-li:marker:text-brand" set:html={clean(body)} />}
+      {products.length > 0 && <div class="mt-14"><ProductList products={products} title={t('Featured on this page')} ask={`${localize(prefix, '/contact')}?addon={name}#contact`} /></div>}
+      <aside class="mt-14 flex flex-col gap-4 rounded-3xl bg-wash p-6 sm:flex-row sm:items-center md:p-8">
+        <div class="flex-1">
+          <p class="font-display text-[22px] font-bold">{t('Questions about a trip?')}</p>
+          <p class="mt-1 text-[16px] text-ink-2">{t('Ask us anything. A real person replies, usually within a day.')}</p>
+        </div>
+        <a href={localize(prefix, '/contact')} class="inline-flex h-12 shrink-0 items-center justify-center rounded-full bg-primary px-6 text-[16px] font-semibold text-primary-foreground hover:bg-primary/90">{t('Contact us')}</a>
+      </aside>
+    </div>
+  </article>
+</Base>

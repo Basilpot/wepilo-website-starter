@@ -1,0 +1,584 @@
+---
+import EnquiryForm from '../../components/EnquiryForm.astro';
+import DifficultyMeter from '../../components/DifficultyMeter.astro';
+import Icon from '../../components/Icon.astro';
+import Rail from '../../components/Rail';
+import RailItem from '../../components/RailItem.astro';
+import TripCard from '../../components/TripCard.astro';
+import BookingCard from '../../components/trip/BookingCard';
+import TripGallery from '../../components/trip/TripGallery';
+import AltitudeChart from '../../components/trip/AltitudeChart';
+import TripPrint from '../../components/trip/TripPrint.astro';
+import JumpBar from '../../components/trip/JumpBar';
+import TripItinerary from '../../components/trip/TripItinerary';
+import EnquirySheet from '../../components/trip/EnquirySheet';
+import TripAddons from '../../components/trip/TripAddons';
+import ReviewPhotos from '../../components/trip/ReviewPhotos';
+import { productsFor, productView } from '../../lib/products';
+import Base from '../../layouts/Base.astro';
+import { api, ApiError, emptyPage, PUBLIC_API, safe } from '../../lib/api';
+import { capitalize, categoryUrl, dayCount, destinationUrl, excerpt, formatDate, formatPrice, hasHtml, localize, personName, tripUrl, whatsappUrl, pathsOf } from '../../lib/format';
+import { clean } from '../../lib/html';
+import { tripSchema } from '../../lib/schema';
+import type { Trip } from '../../lib/types';
+import { plural, translator } from '../../lib/i18n';
+
+const { apiLang, prefix, lang, site, currency } = Astro.locals;
+const slug = Astro.params.slug!;
+
+let trip: Trip;
+try {
+  const res = await api.trip(slug, apiLang);
+  if (res.redirectTo) {
+    const next = res.redirectTo.split('/').filter(Boolean).pop();
+    if (next && next !== slug) return Astro.redirect(localize(prefix, tripUrl(next)) + Astro.url.search, 301);
+  }
+  trip = res.activity;
+  Astro.locals.paths = pathsOf(trip, site?.languages ?? { default: lang, available: [lang] }, tripUrl);
+} catch (err) {
+  if (err instanceof ApiError && err.status === 404) return Astro.rewrite('/404');
+  throw err;
+}
+
+const t = translator(lang);
+const today = new Date().toISOString().slice(0, 10);
+// Products and related trips don't wait on the dates: start them now (api.ts reuses these requests below).
+void safe(api.products(apiLang), []);
+void safe(api.trips({ categoryId: trip.tripCategory?.id, limit: 10 }, apiLang), null);
+const [deps, reviews] = await Promise.all([
+  safe(api.departures(trip.id, apiLang), emptyPage()),
+  safe(api.reviews(trip.id, apiLang), emptyPage()),
+]);
+const departures = deps.data.filter((d) => d.startDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate));
+// Departures change often: this page may be cached for a minute at most.
+Astro.response.headers.set('cache-control', 'public, max-age=0, s-maxage=60');
+
+const seo = trip.tripSeo;
+const images = trip.images ?? [];
+const itinerary = trip.itinerary?.find((i) => i.isDefault) ?? trip.itinerary?.[0];
+const days = (itinerary?.days ?? []).filter((d) => d.title?.trim() || hasHtml(d.description));
+const altitude = (trip.altitudeChart ?? []).filter((p) => p.location && Number.isFinite(Number(p.altitude)));
+const faqs = (trip.faq ?? []).map((g) => ({ ...g, items: (g.items ?? []).filter((f) => f.q && hasHtml(f.a)) })).filter((g) => g.items.length);
+const discounts = trip.showGroupDiscount ? [...(trip.groupDiscount ?? [])].filter((g) => g.groupSize > 0 && g.discount > 0).sort((a, b) => a.groupSize - b.groupSize) : [];
+const bring = Array.isArray(trip.whatToBring) ? trip.whatToBring.filter(Boolean) : trip.whatToBring;
+const extraInfo = (trip.additionalInfo ?? []).filter((i) => i.title || hasHtml(i.content ?? i.description));
+const places = [trip.city, trip.region, trip.country].filter((p): p is NonNullable<typeof p> => !!p);
+const price = formatPrice(trip.price, currency);
+const maxPrice = trip.maxPrice && trip.maxPrice !== trip.price ? formatPrice(trip.maxPrice, currency) : null;
+const list = (v: string[] | null | undefined) => (v?.length ? v.join(', ') : null);
+
+const metres = (v: string | number | null) => (v == null || v === '' ? null : /^\d+$/.test(String(v)) ? `${Number(v).toLocaleString(lang === 'en' ? 'en-US' : lang)} m` : String(v));
+const people = (v: string | number | null) => (v == null || v === '' ? null : /^\d+$/.test(String(v)) ? t('Up to {n}', { n: String(v) }) : String(v));
+
+
+const pageUrl = new URL(prefix + tripUrl(trip.slug), Astro.site).href;
+const schema = tripSchema(trip, pageUrl, departures, days, currency);
+const tripsLabel = site?.navigation.header.find((n) => n.href === '/trips')?.label ?? t('Trips');
+const preselect = Astro.url.searchParams.get('date');
+
+// Altitude profile: the stops for the chart island and its table view.
+const stops = altitude.length >= 2 ? altitude.map((p) => ({ location: p.location, altitude: Number(p.altitude) })) : null;
+const summit = stops ? stops.reduce((a, b) => (b.altitude > a.altitude ? b : a)) : null;
+
+
+
+// ── Layout data for the GetYourGuide-style page ──
+const travellers = Number(Astro.url.searchParams.get('travellers')) || null;
+// The trip at a glance: the facts people compare on, then the practical details.
+const facts = [
+  ['clock-default', t('Duration'), trip.duration],
+  ['graph-bar-line', t('Difficulty'), trip.difficultyLevel && t(capitalize(trip.difficultyLevel.toLowerCase()))],
+  ['graph-trend-line-upward', t('Max altitude'), metres(trip.maximumAltitude)],
+  ['user-default', t('Group size'), people(trip.groupSize)],
+  ['calendar-default', t('Best time'), trip.bestSeason],
+  ['globe', t('Guide speaks'), list(trip.languages)],
+  ['map-pin', t('Starts'), trip.meetingPoint],
+  ['flag', t('Ends'), trip.dropOffPoint],
+  ['home-default', t('Accommodation'), list(trip.accommodations)],
+  ['coffee-cup-01', t('Meals'), trip.meals],
+  ['car-front-view', t('Transport'), trip.transportation],
+].filter(([, , v]) => v != null && String(v).trim() !== '') as [string, string, string][];
+
+// "<ul><li>…</li></ul>" → the items' inner HTML, for the ticked lists.
+const items = (html: string | null | undefined) => (hasHtml(html) ? [...clean(html!).matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1]).filter((x) => x.replace(/<[^>]+>/g, '').trim()) : []);
+const included = items(trip.inclusions);
+const excluded = items(trip.exclusions);
+
+// Products: the trip's own, and any attached to a day (resolved from the product list).
+const tripProducts = (trip.extras ?? []).map((e) => e.extra).filter(Boolean).map((p) => productView(p, currency));
+const dayProducts = await productsFor(days.flatMap((d) => [d.productIds, d.addonIds]), apiLang, currency);
+const addonHref = `${localize(prefix, tripUrl(trip.slug))}?addon={name}#enquire`;
+// Day photos are { image, title } objects from the dashboard (plain URLs in older data).
+const photo = (im: unknown) => (typeof im === 'string' ? im : (im as { image?: string } | null)?.image) || null;
+
+const itineraryDays = days.map((d) => ({
+  day: d.day,
+  title: d.title?.trim() || t('Day {n}', { n: d.day }),
+  html: hasHtml(d.description) ? clean(d.description) : null,
+  stats: [[t('Walking'), d.duration], [t('Distance'), d.distance], [t('Ascent'), d.ascent], [t('Descent'), d.descent], [t('Meals'), d.meals], [t('Stay'), d.accommodations]].filter(([, v]) => v?.trim()) as [string, string][],
+  images: (d.dayFeaturedImages ?? []).map(photo).filter((s): s is string => !!s),
+  included: dayProducts(d.productIds).map((p) => ({ name: p.name, kind: p.kind, text: p.text, image: p.image })),
+  addons: dayProducts(d.addonIds).map((p) => ({ name: p.name, price: p.price, text: p.text, href: addonHref.replace('{name}', encodeURIComponent(p.name)) })),
+}));
+
+const dateOptions = departures
+  .filter((d) => d.status !== 'FULL' && d.availableSpots > 0)
+  .map((d) => ({ value: d.startDate, label: `${formatDate(d.startDate, lang, true)} – ${formatDate(d.endDate, lang, true)}` }));
+
+const related = await safe(api.trips({ categoryId: trip.tripCategory?.id, limit: 10 }, apiLang), emptyPage<Trip>()).then(async (r) => {
+  let list = r.data.filter((t) => t.id !== trip.id);
+  if (list.length < 3) list = (await safe(api.trips({ limit: 10, sort: 'popular' }, apiLang), emptyPage<Trip>())).data.filter((t) => t.id !== trip.id);
+  return list.slice(0, 8);
+});
+
+const rating = trip.averageRating && reviews.data.length ? trip.averageRating : null;
+const reviewCount = reviews.pagination.total ?? reviews.data.length;
+const whatsapp = whatsappUrl(site);
+// Group prices as rows for the price card: "1 traveller", "2–5 travellers", "6+ travellers".
+const most = Number(trip.groupSize) || null;
+const range = (from: number, to: number | null) => (to === from ? plural(t, from, '{n} traveller', '{n} travellers') : to ? t('{from}–{to} travellers', { from, to }) : t('{from}+ travellers', { from }));
+const tiers = trip.price && discounts.length
+  ? [
+      ...(discounts[0].groupSize > 1 ? [{ label: range(1, discounts[0].groupSize - 1), price: formatPrice(trip.price, currency)! }] : []),
+      ...discounts.map((g, i) => {
+        const each = g.discountType === 'FLAT' ? trip.price! - g.discount : trip.price! * (1 - g.discount / 100);
+        const next = discounts[i + 1]?.groupSize;
+        return { label: range(g.groupSize, next ? next - 1 : most && most >= g.groupSize ? most : null), price: formatPrice(Math.max(0, Math.round(each)), currency)! };
+      }),
+    ]
+  : [];
+const pdfHref = localize(prefix, tripUrl(trip.slug)) + '?pdf';
+// The "Jump to" list: only the sections this trip has.
+const jump = [
+  ['highlights', t('Highlights'), hasHtml(trip.highlights)],
+  ['overview', t('Full description'), hasHtml(trip.overview) || hasHtml(trip.content)],
+  ['included', t('What’s included'), hasHtml(trip.inclusions) || hasHtml(trip.exclusions)],
+  ['addons', t('Add-ons'), tripProducts.length > 0],
+  ['itinerary', t('Day by day'), itineraryDays.length > 0],
+  ['altitude', t('Altitude'), !!stops],
+  ['route', t('Route'), !!trip.mapDescription],
+  ['dates', t('Dates and prices'), departures.length > 0],
+  ['good-to-know', t('Important information'), !!bring?.length || extraInfo.length > 0],
+  ['faq', t('Questions'), faqs.length > 0],
+  ['reviews', t('Reviews'), true],
+  ['enquire', t('Ask about this trip'), true],
+].filter(([, , on]) => on).map(([id, label]) => ({ id: id as string, label: label as string }));
+// ?pdf: the plain printable page instead.
+const pdf = Astro.url.searchParams.has('pdf');
+const action = localize(prefix, tripUrl(trip.slug)) + '#enquire';
+const initial = (n: string | null) => (n ?? '?').trim().charAt(0).toUpperCase();
+const row = 'grid gap-5 py-8';
+const rowTitle = 'text-[24px] leading-tight md:text-[28px]';
+const body = 'rich prose-p:text-[17px] prose-li:text-[17px] prose-p:leading-relaxed';
+---
+
+{
+  pdf ? (
+    <TripPrint trip={trip} site={site} url={pageUrl} facts={facts} days={itineraryDays} departures={departures} tiers={tiers} price={price} currency={currency} />
+  ) : (
+<Base
+  title={seo?.metaTitle || trip.title}
+  description={seo?.metaDescription || excerpt(trip.overview) || null}
+  image={seo?.featuredMedia ?? images[0] ?? null}
+  canonical={seo?.canonicalUrl || null}
+  robots={seo?.metaRobots && seo.metaRobots !== 'index,follow' ? seo.metaRobots : null}
+  schema={schema}
+>
+  <JumpBar client:load lang={lang} sections={jump} title={trip.title} price={price} after="photos" dates={departures.length > 0} />
+  <div class="wrap pt-6 pb-28 md:pt-8 lg:pb-16">
+    <nav aria-label={t('Breadcrumb')}>
+      <ol class="flex flex-wrap items-center gap-1.5 text-[14px] text-ink-2">
+        <li><a href={localize(prefix, '/trips')} class="hover:text-ink hover:underline">{tripsLabel}</a></li>
+        {trip.tripCategory && <li aria-hidden="true">›</li>}
+        {trip.tripCategory && <li><a href={localize(prefix, categoryUrl(trip.tripCategory.handle))} class="hover:text-ink hover:underline">{trip.tripCategory.name}</a></li>}
+      </ol>
+    </nav>
+
+    <header class="mt-4">
+      <h1 class="text-[32px] leading-[1.08] md:text-[46px]">{trip.title}</h1>
+      <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[16px]">
+        {
+          rating && (
+            <a href="#reviews" class="inline-flex items-center gap-1.5 font-semibold">
+              <Icon name="star" class="size-5 text-[#e5553a] [&_path]:fill-current" />{rating.toFixed(1)}
+              <span class="underline underline-offset-4">{plural(t, reviewCount, '{n} review', '{n} reviews')}</span>
+            </a>
+          )
+        }
+        {
+          places.length > 0 && (
+            <p class="inline-flex items-center gap-1.5 text-ink-2">
+              <Icon name="map-pin" class="size-5" />
+              <span class="[&>a:not(:last-child)]:after:content-[',_']">{places.map((p) => <a href={localize(prefix, destinationUrl(p.handle))} class="hover:text-ink hover:underline">{p.name}</a>)}</span>
+            </p>
+          )
+        }
+        <button type="button" data-share class="ml-auto inline-flex items-center gap-2 font-semibold underline underline-offset-4 max-sm:hidden">
+          <Icon name="share-01" class="size-5" /><span data-share-label data-copied={t('Link copied')}>{t('Share')}</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="mt-6 grid gap-x-10 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <!-- Top of the main column: photos, the summary and the key facts. -->
+      <div class="min-w-0">
+        <div id="photos"><TripGallery client:visible lang={lang} images={images} title={trip.title} action={{ label: t('Check availability'), href: departures.length ? '#dates' : '#enquire' }} /></div>
+        {
+          facts.length > 0 && (
+            <dl class="mt-8 grid gap-x-8 gap-y-6 sm:grid-cols-2">
+              {facts.map(([icon, k, v]) => (
+                <div class="flex gap-4">
+                  <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-wash"><Icon name={icon} class="size-6" /></span>
+                  <div>
+                    <dt class="text-[15px] text-ink-2">{k}</dt>
+                    <dd class="text-[17px] font-semibold">{icon === 'graph-bar-line' ? <DifficultyMeter level={trip.difficultyLevel} /> : v}</dd>
+                  </div>
+                </div>
+              ))}
+            </dl>
+          )
+        }
+      </div>
+
+      <!-- The price card: after the facts on small screens, beside everything on large ones. -->
+      <aside id="book" class="mt-10 scroll-mt-24 lg:row-span-2 lg:mt-0" aria-label={t('Price and availability')}>
+        <div class="lg:sticky lg:top-[var(--trip-sticky,13.5rem)] lg:transition-[top] lg:duration-200">
+          <BookingCard client:load lang={lang} action={action} price={price} maxPrice={maxPrice} dates={dateOptions} date={preselect} travellers={travellers} maxTravellers={most} tiers={tiers} pdf={pdfHref} duration={trip.duration} />
+        </div>
+      </aside>
+
+      <!-- The rest of the main column. -->
+      <div class="mt-4 min-w-0">
+
+        <div>
+          {
+            hasHtml(trip.highlights) && (
+              <section id="highlights" class={row}>
+                <h2 class={rowTitle}>{t('Highlights')}</h2>
+                <div class={body} set:html={clean(trip.highlights)} />
+              </section>
+            )
+          }
+
+          {
+            (hasHtml(trip.overview) || hasHtml(trip.content)) && (
+              <section id="overview" class={row}>
+                <h2 class={rowTitle}>{t('Full description')}</h2>
+                <div data-clamp>
+                  <div data-clamp-body class:list={[body, 'relative max-h-[15rem] overflow-hidden data-[open]:max-h-none']}>
+                    {hasHtml(trip.overview) && <Fragment set:html={clean(trip.overview)} />}
+                    {hasHtml(trip.content) && <Fragment set:html={clean(trip.content)} />}
+                  </div>
+                  <button type="button" data-clamp-toggle class="mt-3 text-[16px] font-semibold underline decoration-2 underline-offset-[6px]" data-more={t('See more')} data-less={t('See less')}>{t('See more')}</button>
+                </div>
+              </section>
+            )
+          }
+
+          {
+            (included.length > 0 || excluded.length > 0 || hasHtml(trip.inclusions) || hasHtml(trip.exclusions)) && (
+              <section id="included" class={row}>
+                <h2 class={rowTitle}>{t('Includes')}</h2>
+                <div>
+                  {included.length || excluded.length ? (
+                    <ul class="grid gap-2.5 text-[17px]">
+                      {included.map((h) => <li class="flex gap-3"><Icon name="check-tick-circle" class="mt-0.5 size-5.5 shrink-0 text-[oklch(55%_0.14_155)]" /><span set:html={h} /></li>)}
+                      {excluded.map((h) => <li class="flex gap-3"><Icon name="multiple-cross-cancel-default" class="mt-0.5 size-5.5 shrink-0 text-[#e5553a]" /><span set:html={h} /></li>)}
+                    </ul>
+                  ) : (
+                    <div class={body}>
+                      {hasHtml(trip.inclusions) && <Fragment set:html={clean(trip.inclusions)} />}
+                      {hasHtml(trip.exclusions) && <><h3>{t('Not included')}</h3><Fragment set:html={clean(trip.exclusions)} /></>}
+                    </div>
+                  )}
+                </div>
+              </section>
+            )
+          }
+
+          {
+            tripProducts.length > 0 && (
+              <div id="addons" class:list={[row, 'scroll-mt-48']}>
+                <TripAddons client:visible products={tripProducts} intro={t('Optional extras you can add to this trip. Pick any and we include them in your quote.')} ask={addonHref} lang={lang} />
+              </div>
+            )
+          }
+
+          {
+            itineraryDays.length > 0 && (
+              <section id="itinerary" class={row}>
+                <TripItinerary client:visible days={itineraryDays} title={t('Day by day')} subtitle={plural(t, itineraryDays.length, '{n} day', '{n} days')} lang={lang} titleClass={rowTitle} intro={hasHtml(itinerary?.description) ? clean(itinerary!.description) : null} />
+              </section>
+            )
+          }
+
+          {
+            stops && summit && (
+              <section id="altitude" class={row}>
+                <div>
+                  <h2 class={rowTitle}>{t('Altitude')}</h2>
+                  <p class="mt-1 text-[15px] text-ink-2">{t('Highest point {alt} m, {place}', { alt: summit.altitude.toLocaleString(lang === 'en' ? 'en-US' : lang), place: summit.location })}</p>
+                </div>
+                <div>
+                  <AltitudeChart client:visible stops={stops} lang={lang} />
+                  <details class="mt-2 text-[15px]">
+                    <summary class="cursor-pointer font-semibold underline decoration-2 underline-offset-[6px]">{t('Show as a table')}</summary>
+                    <table class="mt-3 w-full text-left">
+                      <caption class="sr-only">{t('Altitude at each stop, in metres above sea level.')}</caption>
+                      <thead class="text-[13px] tracking-[0.06em] text-ink-2 uppercase">
+                        <tr><th scope="col" class="py-2 font-semibold">{t('Stop')}</th><th scope="col" class="py-2 font-semibold">{t('Altitude')}</th></tr>
+                      </thead>
+                      <tbody>
+                        {stops.map((st) => (
+                          <tr>
+                            <th scope="row" class:list={['py-1.5 font-medium', st === summit && 'font-bold']}>{st.location}</th>
+                            <td class="py-1.5 tabular-nums">{st.altitude.toLocaleString(lang === 'en' ? 'en-US' : lang)} m</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </details>
+                </div>
+              </section>
+            )
+          }
+
+          {
+            trip.mapDescription && (
+              <section id="route" class={row}>
+                <h2 class={rowTitle}>{t('Route')}</h2>
+                <p class="flex gap-3 rounded-2xl bg-wash p-4 text-[17px] leading-relaxed">
+                  <Icon name="map" class="mt-1 size-5.5 shrink-0" />
+                  {trip.mapDescription}
+                </p>
+              </section>
+            )
+        }
+
+          {
+            departures.length > 0 && (
+              <section id="dates" class={row}>
+                <div>
+                  <h2 class={rowTitle}>{t('Dates and prices')}</h2>
+                  <p class="mt-1 text-[15px] text-ink-2">{t('Small groups. Other dates and private trips on request.')}</p>
+                </div>
+                <div>
+                  <ul class="grid gap-3">
+                    {departures.slice(0, 12).map((d) => {
+                      const full = d.status === 'FULL' || d.availableSpots <= 0;
+                      const few = !full && d.availableSpots <= 3;
+                      const start = new Date(d.startDate + 'T00:00:00Z');
+                      return (
+                        <li class:list={['flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border p-4 transition-colors', full ? 'border-line bg-wash/60' : 'border-line hover:border-brand/40 hover:bg-brand/[0.03]']}>
+                          {/* A small calendar leaf: the start month and day. */}
+                          <div aria-hidden="true" class:list={['grid size-14 shrink-0 place-content-center rounded-xl text-center leading-none', full ? 'bg-black/5 text-ink-2' : 'bg-brand/10 text-brand']}>
+                            <span class="text-[12px] font-semibold tracking-wide uppercase">{new Intl.DateTimeFormat(lang, { month: 'short', timeZone: 'UTC' }).format(start).replace('.', '')}</span>
+                            <span class="mt-1 text-[22px] font-bold">{start.getUTCDate()}</span>
+                          </div>
+                          <div class="min-w-[12rem] flex-1">
+                            <p class="text-[17px] font-semibold">{formatDate(d.startDate, lang, true)} – {formatDate(d.endDate, lang, true)}</p>
+                            <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-ink-2">
+                              <span>{plural(t, dayCount(d.startDate, d.endDate), '{n} day', '{n} days')}</span>
+                              <span
+                                class:list={[
+                                  'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[13px] font-semibold',
+                                  full ? 'bg-black/5 text-ink-2' : few ? 'bg-[oklch(0.95_0.05_60)] text-[oklch(0.5_0.15_50)]' : 'bg-[oklch(0.95_0.04_150)] text-[oklch(0.45_0.12_150)]',
+                                ]}
+                              >
+                                <span aria-hidden="true" class="size-1.5 rounded-full bg-current"></span>
+                                {full ? t('Full') : few ? plural(t, d.availableSpots, 'Only {n} seat left', 'Only {n} seats left') : plural(t, d.availableSpots, '{n} seat left', '{n} seats left')}
+                              </span>
+                              {d.status === 'DELAYED' && <span>{t('date may change')}</span>}
+                            </p>
+                          </div>
+                          <p class="text-[20px] font-bold">{formatPrice(d.price ?? trip.price, currency)}</p>
+                          {full ? (
+                            <span class="text-[15px] text-ink-2">{t('Full')}</span>
+                          ) : (
+                            <a href={`?date=${d.startDate}#enquire`} data-enquire data-date={d.startDate} class="inline-flex h-10 items-center rounded-full border border-brand px-4 text-[15px] font-semibold text-brand transition-colors hover:bg-brand hover:text-white">{t('Ask about this date')}</a>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </section>
+            )
+          }
+
+          {
+            (!!bring?.length || extraInfo.length > 0) && (
+              <section id="good-to-know" class={row}>
+                <h2 class={rowTitle}>{t('Important information')}</h2>
+                <div data-clamp>
+                  <div data-clamp-body class:list={[body, 'relative max-h-[18rem] overflow-hidden data-[open]:max-h-none']}>
+                    {bring?.length ? (
+                      <>
+                        <h3>{t('What to bring')}</h3>
+                        {Array.isArray(bring) ? <ul>{bring.map((b) => <li>{b}</li>)}</ul> : <Fragment set:html={clean(bring)} />}
+                      </>
+                    ) : null}
+                    {extraInfo.map((i) => (
+                      <>
+                        {i.title && <h3>{i.title}</h3>}
+                        <Fragment set:html={clean(i.content ?? i.description)} />
+                      </>
+                    ))}
+                  </div>
+                  <button type="button" data-clamp-toggle class="mt-3 text-[16px] font-semibold underline decoration-2 underline-offset-[6px]" data-more={t('See more')} data-less={t('See less')}>{t('See more')}</button>
+                </div>
+              </section>
+            )
+          }
+
+          {
+            faqs.length > 0 && (
+              <section id="faq" class={row}>
+                <h2 class={rowTitle}>{t('Questions')}</h2>
+                <div class="divide-y divide-line border-y border-line">
+                  {faqs.flatMap((g) => g.items).map((f) => (
+                    <details class="group py-1">
+                      <summary class="flex cursor-pointer list-none items-center justify-between gap-4 py-4 text-[17px] font-semibold [&::-webkit-details-marker]:hidden">
+                        {f.q}
+                        <span aria-hidden="true" class="text-[22px] leading-none text-ink-2 transition-transform group-open:rotate-45">+</span>
+                      </summary>
+                      <div class:list={[body, 'pb-4']} set:html={clean(f.a)} />
+                    </details>
+                  ))}
+                </div>
+              </section>
+            )
+          }
+
+          <!-- Reviews: real ones when there are any, otherwise a place for the first. -->
+        <section id="reviews" class="scroll-mt-24 py-8">
+          <h2 class={rowTitle}>{reviews.data.length ? t('What travellers loved') : t('Reviews')}</h2>
+          {
+            reviews.data.length ? (
+              <>
+                {rating && (
+                  <p class="mt-3 flex items-center gap-3 text-[16px] text-ink-2">
+                    <span class="font-display text-[30px] font-bold text-ink">{rating.toFixed(1)}<span class="text-[18px] text-ink-2">/5</span></span>
+                    {plural(t, reviewCount, 'Based on {n} review', 'Based on {n} reviews')}
+                  </p>
+                )}
+                <ul class="mt-6 border-t border-line">
+                  {reviews.data.map((r) => (
+                    <li class="border-b border-line py-7">
+                      <figure>
+                        <p class="flex items-center gap-1 text-[#e5553a]" aria-label={t('{n} out of 5', { n: r.rating })}>
+                          {[1, 2, 3, 4, 5].map((n) => <Icon name="star" class:list={['size-[22px]', n <= r.rating ? '[&_path]:fill-current' : 'text-line [&_path]:fill-current']} />)}
+                        </p>
+                        <figcaption class="mt-4 flex items-center gap-4">
+                          <span class="grid size-12 shrink-0 place-items-center rounded-full bg-brand text-[20px] font-bold text-white">{initial(personName(r.author))}</span>
+                          <span>
+                            <span class="block text-[17px] font-semibold">{personName(r.author) ?? t('Traveller')}</span>
+                            {r.createdAt && <time datetime={r.createdAt} class="text-[15px] text-ink-2">{formatDate(r.createdAt, lang)}</time>}
+                          </span>
+                        </figcaption>
+                        {!!r.images?.length && <ReviewPhotos client:visible images={r.images} title={t('Photos from {name}', { name: personName(r.author) ?? t('a traveller') })} lang={lang} />}
+                        {r.title && <p class="mt-4 text-[17px] font-semibold">{r.title}</p>}
+                        {r.text && (
+                          <div data-review class="mt-2">
+                            <blockquote data-review-body class="line-clamp-4 text-[17px] leading-relaxed whitespace-pre-line">{r.text}</blockquote>
+                            <button type="button" data-review-more hidden class="mt-1 text-[16px] font-semibold underline decoration-2 underline-offset-[6px]" data-more={t('Read more')} data-less={t('Read less')}>{t('Read more')}</button>
+                          </div>
+                        )}
+                      </figure>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <div class="mt-5 flex flex-col gap-4 rounded-2xl border border-dashed border-line bg-wash/50 p-6 sm:flex-row sm:items-center">
+                <span class="grid size-12 shrink-0 place-items-center rounded-full bg-white"><Icon name="star" class="size-6 text-ink-2" /></span>
+                <div class="flex-1">
+                  <p class="text-[17px] font-semibold">{t('No reviews yet')}</p>
+                  <p class="mt-0.5 text-[15px] text-ink-2">{t('This trip is new to our website. Travelled it with us? We’d love to hear how it went.')}</p>
+                </div>
+                <a href={localize(prefix, '/contact')} class="shrink-0 text-[15px] font-semibold underline decoration-brand decoration-2 underline-offset-[6px]">{t('Tell us how it went')}</a>
+              </div>
+            )
+          }
+        </section>
+          <div class="pt-8">
+            <EnquiryForm title={t('Ask about this trip')} intro={t('Tell us your dates and group, and we’ll reply with availability and the full price.')} trip={trip.title} departures={departures.filter((d) => d.status !== 'FULL' && d.availableSpots > 0)} date={preselect} travellers={travellers} />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {
+    related.length > 0 && (
+      <div class="pb-16">
+        <Rail client:visible title={t('You might also like')} lang={lang} more={trip.tripCategory ? { label: t('All {category} trips', { category: lang === 'de' ? trip.tripCategory.name : trip.tripCategory.name.toLowerCase() }), href: localize(prefix, categoryUrl(trip.tripCategory.handle)) } : null}>
+          {related.map((t) => <RailItem per={4}><TripCard trip={t} /></RailItem>)}
+        </Rail>
+      </div>
+    )
+  }
+
+  <EnquirySheet client:idle lang={lang} trip={trip.title} dates={dateOptions} travellers={travellers} />
+
+  <!-- Small screens: price and the buttons stay at the bottom. -->
+  <div class="fixed inset-x-0 bottom-0 z-30 flex items-center gap-4 border-t border-line bg-white/95 px-5 py-3 backdrop-blur lg:hidden">
+    <p class="flex-1 text-[14px] text-ink-2">{price ? <>{t('From')} <span class="block text-[20px] font-bold text-ink">{price}</span></> : t('Ask us for a price')}</p>
+    {departures.length > 0 && <a href="#dates" class="inline-flex h-12 items-center rounded-full border border-ink px-4 text-[15px] font-semibold">{t('Dates')}</a>}
+    <a href="#enquire" data-enquire data-enquiry-target class="inline-flex h-12 items-center rounded-full bg-primary px-5 text-[15px] font-semibold text-primary-foreground">{t('Make an enquiry')}</a>
+  </div>
+
+  <script>
+    // "See more": only where the text is actually cut off.
+    // Reviews: four lines, then "Read more" only where the text is cut off.
+    for (const box of document.querySelectorAll<HTMLElement>('[data-review]')) {
+      const body = box.querySelector<HTMLElement>('[data-review-body]')!;
+      const more = box.querySelector<HTMLButtonElement>('[data-review-more]')!;
+      if (body.scrollHeight <= body.clientHeight + 4) continue;
+      more.hidden = false;
+      more.addEventListener('click', () => {
+        const open = body.classList.toggle('line-clamp-4') === false;
+        more.textContent = (open ? more.dataset.less : more.dataset.more) ?? '';
+      });
+    }
+
+    for (const box of document.querySelectorAll<HTMLElement>('[data-clamp]')) {
+      const body = box.querySelector<HTMLElement>('[data-clamp-body]')!;
+      const toggle = box.querySelector<HTMLButtonElement>('[data-clamp-toggle]')!;
+      if (body.scrollHeight <= body.clientHeight + 8) {
+        body.classList.remove('max-h-[15rem]', 'max-h-[18rem]');
+        toggle.remove();
+        continue;
+      }
+      body.classList.add('[mask-image:linear-gradient(to_bottom,black_70%,transparent)]');
+      toggle.addEventListener('click', () => {
+        const open = body.toggleAttribute('data-open');
+        body.classList.toggle('[mask-image:linear-gradient(to_bottom,black_70%,transparent)]', !open);
+        toggle.textContent = (open ? toggle.dataset.less : toggle.dataset.more) ?? '';
+      });
+    }
+    // Share: the phone's share sheet, or copy the link.
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-share]')) {
+      b.addEventListener('click', async () => {
+        const data = { title: document.title, url: location.href.split('#')[0] };
+        if (navigator.share) return navigator.share(data).catch(() => {});
+        await navigator.clipboard?.writeText(data.url);
+        const label = b.querySelector<HTMLElement>('[data-share-label]')!;
+        const text = label.textContent;
+        label.textContent = label.dataset.copied ?? '';
+        setTimeout(() => (label.textContent = text), 2000);
+      });
+    }
+  </script>
+
+  <script slot="after" is:inline define:vars={{ id: trip.id, base: PUBLIC_API.base, tenant: PUBLIC_API.tenant }}>
+    // Count one view per trip per browser session (browser sends only the public tenant slug).
+    const key = `viewed:${id}`;
+    if (!sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, '1');
+      fetch(`${base}/activities/${id}/view`, { method: 'POST', headers: { 'x-tenant-slug': tenant }, keepalive: true }).catch(() => {});
+    }
+  </script>
+</Base>
+  )
+}

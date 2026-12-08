@@ -1,0 +1,58 @@
+---
+import { translator } from '../lib/i18n';
+import EnquiryForm from '../components/EnquiryForm.astro';
+import Icon from '../components/Icon.astro';
+import PageHead from '../components/PageHead.astro';
+import WhatsAppIcon from '../components/WhatsAppIcon';
+import Base from '../layouts/Base.astro';
+import { api, safe, unwrapPage } from '../lib/api';
+import { excerpt, hasHtml, whatsappUrl } from '../lib/format';
+import { clean } from '../lib/html';
+
+/** Contact page: the "contact" info page from Wepilo if there is one, ways to reach the team and the enquiry form. */
+const t = translator(Astro.locals.lang);
+const { apiLang, site } = Astro.locals;
+const page = await safe(api.page('contact', apiLang).then(unwrapPage), null);
+const body = page?.content ?? page?.body;
+const c = site?.company;
+const tel = c?.phone ? `tel:${c.phone.replace(/[^\d+]/g, '')}` : null;
+const whatsapp = whatsappUrl(site);
+const title = page?.title ?? t('Contact us');
+const intro = page?.metaDescription ?? t('Tell us what you have in mind and we’ll reply with a route and a price.');
+const ways = [
+  whatsapp && { icon: 'whatsapp', label: 'WhatsApp', value: t('The quickest way to ask'), href: whatsapp, external: true },
+  c?.email && { icon: 'envelope-default', label: t('Email'), value: c.email, href: `mailto:${c.email}` },
+  c?.phone && tel && { icon: 'phone', label: t('Phone'), value: c.phone, href: tel },
+  c?.address && { icon: 'map-pin', label: t('Office'), value: c.address, href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.address)}`, external: true },
+].filter(Boolean) as { icon: string; label: string; value: string; href: string; external?: boolean }[];
+---
+
+<Base title={page?.metaTitle || title} description={page?.metaDescription || excerpt(body) || null}>
+  <PageHead title={title} intro={intro} />
+  <div class="wrap mt-10 mb-20 grid gap-10 md:mt-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:gap-16">
+    <div>
+      {
+        ways.length > 0 && (
+          <ul class="grid gap-3">
+            {ways.map((w) => (
+              <li>
+                <a href={w.href} {...(w.external ? { target: '_blank', rel: 'noopener' } : {})} class="group flex items-center gap-4 rounded-2xl border border-line p-4 transition-colors hover:border-ink/20 hover:bg-wash/60">
+                  <span class:list={['grid size-12 shrink-0 place-items-center rounded-full', w.icon === 'whatsapp' ? 'bg-[#25d366] text-white' : 'bg-wash']}>
+                    {w.icon === 'whatsapp' ? <WhatsAppIcon className="size-6" /> : <Icon name={w.icon} class="size-6" />}
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block text-[14px] text-ink-2">{w.label}</span>
+                    <span class="block truncate text-[17px] font-semibold group-hover:underline">{w.value}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+      {hasHtml(body) && <div class="rich mt-8 prose-p:text-[16px] prose-h2:text-[22px]" set:html={clean(body)} />}
+      <p class="mt-8 text-[15px] text-ink-2">{t('Already booked? Write with your name and departure date.')}</p>
+    </div>
+    <EnquiryForm id="contact" title={t('Send us a message')} intro={t('We reply by email, usually within a day.')} card />
+  </div>
+</Base>

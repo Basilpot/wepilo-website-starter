@@ -1,0 +1,26 @@
+---
+import { translator } from '../../lib/i18n';
+import PageHead from '../../components/PageHead.astro';
+import TripListing from '../../components/TripListing.astro';
+import Base from '../../layouts/Base.astro';
+import { api, safe } from '../../lib/api';
+import { capitalize, hasHtml } from '../../lib/format';
+import { clean } from '../../lib/html';
+
+const t = translator(Astro.locals.lang);
+const { apiLang, site } = Astro.locals;
+const places = await safe(api.locations(apiLang), []);
+const place = places.find((p) => p.handle === Astro.params.slug);
+if (!place) return Astro.rewrite('/404');
+
+const name = capitalize(place.name);
+const parentLabel = site?.homepage.find((s) => s.type === 'DESTINATIONS')?.title ?? t('Destinations');
+const filtered = [...Astro.url.searchParams.keys()].length > 0;
+const longText = hasHtml(place.description) && place.description!.includes('<');
+---
+
+<Base title={name} description={longText ? null : place.description} image={place.image} robots={filtered ? 'noindex, follow' : null}>
+  <PageHead title={name} intro={longText ? null : place.description} image={place.image} crumbs={[{ label: parentLabel, href: '/destinations' }]} />
+  {longText && <div class="wrap rich mt-6 max-w-[880px]" set:html={clean(place.description)} />}
+  <TripListing fixedPlace={place} />
+</Base>

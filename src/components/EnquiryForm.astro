@@ -1,0 +1,41 @@
+---
+import EnquiryFormFields from './EnquiryFormFields';
+import { formatDate } from '../lib/format';
+import type { Departure } from '../lib/types';
+import { translator } from '../lib/i18n';
+
+/**
+ * Enquiry form → /api/enquire → Wepilo POST /inquiries (emailed to the agency).
+ * The fields are a React island that still posts as a plain form without JavaScript.
+ */
+interface Props {
+  id?: string;
+  title: string;
+  intro?: string | null;
+  /** Trip title, sent as `trip`. */
+  trip?: string | null;
+  departures?: Departure[];
+  /** Preselected departure date (YYYY-MM-DD). */
+  date?: string | null;
+  /** Preselected number of travellers. */
+  travellers?: number | null;
+  /** Wrap in a tinted card. */
+  card?: boolean;
+}
+
+const { id = 'enquire', title, intro, trip, departures = [], date, travellers, card = false } = Astro.props;
+const { lang } = Astro.locals;
+const result = Astro.url.searchParams.get(id);
+// "Add to my enquiry" on a product links here with ?addon=<name>.
+const addon = Astro.url.searchParams.get('addon')?.slice(0, 120);
+const message = addon ? `${translator(lang)('I’d like to add: {name}.', { name: addon })}\n\n` : null;
+const dates = departures.map((d) => ({ value: d.startDate, label: `${formatDate(d.startDate, lang)} – ${formatDate(d.endDate, lang)}` }));
+---
+
+<section id={id} aria-labelledby={`${id}-title`} class:list={['not-prose scroll-mt-48', card && 'rounded-3xl border border-line bg-card p-6 md:p-8']}>
+  <h2 id={`${id}-title`} class="text-[24px] leading-tight md:text-[28px]">{title}</h2>
+  {intro && <p class="mt-2 text-[16px] text-ink-2">{intro}</p>}
+  <div class="mt-6">
+    <EnquiryFormFields client:visible id={id} trip={trip} dates={dates} date={date} travellers={travellers} result={result} message={message} lang={lang} />
+  </div>
+</section>

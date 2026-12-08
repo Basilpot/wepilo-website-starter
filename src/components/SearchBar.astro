@@ -1,0 +1,82 @@
+---
+import Icon from './Icon.astro';
+import { catalog } from '../lib/catalog';
+import { localize } from '../lib/format';
+import FieldSelect from './FieldSelect';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+import { translator } from '../lib/i18n';
+
+/** Trip finder: words, place and trip style, sent to the trips list. */
+interface Props {
+  /** glass: frosted, over the hero video. light: on white. bar: one slim pill for the header. */
+  tone?: 'glass' | 'light' | 'bar';
+  id?: string;
+  class?: string;
+}
+const { tone = 'glass', id = 'search', class: className } = Astro.props;
+const { prefix, apiLang, lang } = Astro.locals;
+const t = translator(lang);
+const { places, styles, country } = await catalog(apiLang);
+const q = Astro.url.searchParams.get('q') ?? '';
+const first = (v: string) => v.split(',')[0]; // the explore page allows several (a,b); the finder shows the first
+const where = first(Astro.url.searchParams.get('where') ?? '');
+const style = first(Astro.url.searchParams.get('category') ?? '');
+const glass = tone === 'glass';
+const bar = tone === 'bar';
+
+const cell = bar ? 'relative flex min-w-0 items-center px-4' : 'relative flex min-w-0 flex-col justify-center gap-0.5 px-4 py-1';
+const label = bar ? 'sr-only' : glass ? 'text-[11px] font-medium leading-4 text-white/65' : 'text-[11px] font-medium leading-4 text-muted-foreground';
+// shadcn controls with their box removed: the panel is the box.
+const bare = `${bar ? '!h-7 font-medium' : '!h-6 font-semibold'} w-full rounded-none border-0 bg-transparent p-0 text-[15px] leading-6 shadow-none focus-visible:ring-0 dark:bg-transparent ${glass ? 'text-white placeholder:text-white/60 [&_svg]:text-white/70' : 'text-foreground'}`;
+const divider = glass ? 'md:border-l md:border-white/15' : 'md:border-l md:border-border';
+---
+
+<form
+  action={localize(prefix, '/trips')}
+  method="get"
+  role="search"
+  aria-label={t('Find a trip')}
+  data-search
+  data-clean-url
+  class:list={[
+    bar
+      ? 'grid h-12 w-full grid-cols-[1.4fr_1fr_1fr_auto] items-center rounded-full border border-line bg-background py-1 pr-1 pl-2 text-ink shadow-[0_2px_10px_-4px_rgb(27_23_18/0.15)]'
+      : 'grid w-full gap-1 rounded-[18px] p-1.5 md:grid-cols-[1.4fr_1fr_1fr_auto] md:items-center md:rounded-full md:py-1.5 md:pl-3',
+    bar ? '' : glass ? 'border border-white/20 bg-black/35 text-white shadow-[0_10px_30px_-12px_rgb(0_0_0/0.5)] backdrop-blur-xl' : 'border border-line bg-wash text-ink',
+    className,
+  ]}
+>
+  <label class={cell} for={`${id}-q`}>
+    <span class={label}>{t('Looking for')}</span>
+    <Input id={`${id}-q`} name="q" type="search" defaultValue={q} placeholder={bar ? t('Search trips') : t('Everest, rafting, a week…')} autoComplete="off" className={bare} />
+  </label>
+  {
+    places.length > 0 && (
+      <div class:list={[cell, divider, !bar && 'max-md:hidden']}>
+        <label class={label} for={`${id}-where`}>{t('Where')}</label>
+        <FieldSelect client:visible id={`${id}-where`} name="where" searchLabel={t('Search places')} emptyLabel={country ? t('All of {country}', { country }) : t('Anywhere')} emptyText={t('Nothing matches.')} defaultValue={where} options={places.map((p) => ({ value: p.handle, label: p.name }))} triggerClassName={bare} />
+      </div>
+    )
+  }
+  {
+    styles.length > 0 && (
+      <div class:list={[cell, divider, !bar && 'max-md:hidden']}>
+        <label class={label} for={`${id}-style`}>{t('Trip style')}</label>
+        <FieldSelect client:visible id={`${id}-style`} name="category" searchLabel={t('Search trip styles')} emptyLabel={bar ? t('Any style') : t('Any')} emptyText={t('Nothing matches.')} defaultValue={style} options={styles.map((c) => ({ value: c.handle, label: c.name }))} triggerClassName={bare} />
+      </div>
+    )
+  }
+  {
+    bar ? (
+      <Button type="submit" size="icon" className="size-10 rounded-full" aria-label={t('Find trips')}>
+        <Icon name="search-default" class="size-[18px]" />
+      </Button>
+    ) : (
+      <Button type="submit" className="h-11 gap-1.5 rounded-[14px] px-5 text-[15px] font-semibold md:rounded-full">
+        {t('Find trips')}
+        <Icon name="arrow-right" class="size-4" />
+      </Button>
+    )
+  }
+</form>

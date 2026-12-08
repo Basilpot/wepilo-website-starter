@@ -1,0 +1,67 @@
+---
+import { config } from '../config';
+import { localize } from '../lib/format';
+import { translator } from '../lib/i18n';
+
+const { site, prefix, lang } = Astro.locals;
+const t = translator(lang);
+const company = site?.company;
+const brand = company?.name ?? config.name;
+// Wepilo's footer menu, plus the site's own pages when it leaves them out.
+const columns = [...(site?.navigation.footer ?? [])];
+const listed = (href: string) => columns.some((c) => c.items.some((i) => i.href === href));
+const own = [
+  { label: t('All trips'), href: '/trips' },
+  { label: t('Destinations'), href: '/destinations' },
+  { label: t('Trip styles'), href: '/categories' },
+  { label: t('Journal'), href: '/blog' },
+  { label: t('Contact us'), href: '/contact' },
+].filter((i) => !listed(i.href));
+if (own.length) columns.push({ title: t('Plan'), items: own });
+const social = Object.entries(site?.social ?? {}).filter(([, v]) => !!v);
+const socialHref = (network: string, value: string) => {
+  if (/^https?:\/\//.test(value)) return value;
+  if (network === 'whatsapp') return `https://wa.me/${value.replace(/\D/g, '')}`;
+  return value;
+};
+const tel = company?.phone ? `tel:${company.phone.replace(/[^\d+]/g, '')}` : null;
+---
+
+<footer class="mt-20 bg-ink text-white md:mt-28">
+  <div class="wrap grid gap-10 py-14 md:grid-cols-[1.2fr_repeat(3,1fr)] md:py-16">
+    <div>
+      <p class="font-display text-[24px] leading-none font-extrabold tracking-[-0.01em]" aria-hidden="true">{brand.replace(/\s+/g, '').toUpperCase()}</p>
+      <p class="mt-4 max-w-[30ch] text-[15px] text-white/65">{site?.company.description ?? t('Ask us anything; we reply by email.')}</p>
+    </div>
+    {
+      columns.map((col) => (
+        <nav aria-label={col.title}>
+          <h2 class="font-sans text-[15px] font-semibold tracking-normal">{col.title}</h2>
+          <ul class="mt-4 space-y-2.5 text-[15px] text-white/65">
+            {col.items.map((i) => <li><a href={localize(prefix, i.href)} class="hover:text-white hover:underline">{i.label}</a></li>)}
+          </ul>
+        </nav>
+      ))
+    }
+    {
+      (company?.email || company?.phone || company?.address) && (
+        <div>
+          <h2 class="font-sans text-[15px] font-semibold tracking-normal">{t('Contact')}</h2>
+          <address class="mt-4 space-y-2.5 text-[15px] text-white/65 not-italic">
+            {company.email && <p><a href={`mailto:${company.email}`} class="hover:text-white hover:underline">{company.email}</a></p>}
+            {company.phone && tel && <p><a href={tel} class="hover:text-white hover:underline">{company.phone}</a></p>}
+            {company.address && <p>{company.address}</p>}
+          </address>
+          {social.length > 0 && (
+            <ul class="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[15px] text-white/65 capitalize" aria-label={t('Social media')}>
+              {social.map(([network, value]) => <li><a href={socialHref(network, value)} rel="me noopener" target="_blank" class="hover:text-white hover:underline">{network}</a></li>)}
+            </ul>
+          )}
+        </div>
+      )
+    }
+  </div>
+  <div class="border-t border-white/15">
+    <p class="wrap py-6 text-[14px] text-white/65">© {new Date().getFullYear()} {brand}. {t('We don’t take bookings or payments online: every trip starts with an email.')}</p>
+  </div>
+</footer>

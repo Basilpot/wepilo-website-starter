@@ -1,0 +1,163 @@
+---
+import { sized } from '@/lib/images';
+import { translator } from '../../lib/i18n';
+import '../../styles/global.css';
+import { clean } from '../../lib/html';
+import { formatDate, formatPrice, hasHtml } from '../../lib/format';
+import type { Departure, Site, Trip } from '../../lib/types';
+import type { ItineraryDay } from './TripItinerary';
+
+/**
+ * The trip as a plain printable page (/trips/x?pdf): no header, menus or scripts, black
+ * on white, every day open. It opens the print dialog so the traveller can save a PDF.
+ */
+interface Props {
+  trip: Trip;
+  site: Site | null;
+  url: string;
+  facts: [string, string, string][];
+  days: ItineraryDay[];
+  departures: Departure[];
+  tiers: { label: string; price: string }[];
+  price: string | null;
+  currency: string;
+}
+const { trip, site, url, facts, days, departures, tiers, price, currency } = Astro.props;
+const { lang } = Astro.locals;
+const tr = translator(lang);
+const c = site?.company;
+const bring = Array.isArray(trip.whatToBring) ? trip.whatToBring.filter(Boolean) : trip.whatToBring;
+const info = (trip.additionalInfo ?? []).filter((i) => i.title || hasHtml(i.content ?? i.description));
+const faqs = (trip.faq ?? []).flatMap((g) => g.items ?? []).filter((f) => f.q && hasHtml(f.a));
+const h2 = 'mt-8 mb-3 break-after-avoid font-display text-[20px] font-bold';
+const rich = 'rich prose-sm max-w-none text-[13px]';
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{trip.title} – {c?.name ?? tr('Trip details')}</title>
+    <style is:global>
+      @page { size: A4; margin: 16mm 14mm; }
+      @media print { .no-print { display: none !important; } }
+    </style>
+  </head>
+  <body class="bg-white text-ink">
+    <main class="mx-auto max-w-[760px] px-6 py-8 text-[14px] print:p-0">
+      <div class="no-print mb-6 flex items-center justify-between gap-4 rounded-xl bg-wash px-4 py-3 text-[14px]">
+        <span>{tr('This is the printable version of the trip.')}</span>
+        <button type="button" onclick="print()" class="rounded-full bg-primary px-4 py-2 font-semibold text-primary-foreground">{tr('Save as PDF')}</button>
+      </div>
+
+      <header class="flex items-start justify-between gap-6 border-b border-ink pb-4">
+        <div>
+          <p class="text-[12px] font-semibold tracking-[0.08em] text-ink-2 uppercase">{c?.name}</p>
+          <h1 class="mt-1 font-display text-[30px] leading-tight font-bold">{trip.title}</h1>
+        </div>
+        {price && <p class="shrink-0 text-right text-[12px] text-ink-2">{tr('From')}<span class="block font-display text-[24px] font-bold text-ink">{price}</span>{tr('per person')}</p>}
+      </header>
+
+      {trip.images?.[0] && <img src={sized(trip.images[0], 1600)} alt="" class="mt-5 aspect-[2.4/1] w-full rounded-lg object-cover" />}
+
+      {
+        facts.length > 0 && (
+          <dl class="mt-5 grid grid-cols-3 gap-x-6 gap-y-3">
+            {facts.map(([, k, v]) => (
+              <div class="break-inside-avoid">
+                <dt class="text-[11px] tracking-[0.06em] text-ink-2 uppercase">{k}</dt>
+                <dd class="font-semibold">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        )
+      }
+
+      {hasHtml(trip.highlights) && <><h2 class={h2}>{tr('Highlights')}</h2><div class={rich} set:html={clean(trip.highlights)} /></>}
+      {(hasHtml(trip.overview) || hasHtml(trip.content)) && (
+        <>
+          <h2 class={h2}>{tr('About the trip')}</h2>
+          <div class={rich}>{hasHtml(trip.overview) && <Fragment set:html={clean(trip.overview)} />}{hasHtml(trip.content) && <Fragment set:html={clean(trip.content)} />}</div>
+        </>
+      )}
+
+      {
+        days.length > 0 && (
+          <>
+            <h2 class={h2}>{tr('Day by day')}</h2>
+            <ol class="grid gap-3">
+              {days.map((d) => (
+                <li class="break-inside-avoid border-l-2 border-line pl-4">
+                  <p class="font-semibold">{tr('Day {n}', { n: d.day })}: {d.title}</p>
+                  {d.html && <div class={rich} set:html={d.html} />}
+                  {d.stats.length > 0 && <p class="mt-1 text-[12px] text-ink-2">{d.stats.map(([k, v]) => `${k}: ${v}`).join(' · ')}</p>}
+                </li>
+              ))}
+            </ol>
+          </>
+        )
+      }
+
+      {(hasHtml(trip.inclusions) || hasHtml(trip.exclusions)) && (
+        <div class="grid grid-cols-2 gap-6">
+          {hasHtml(trip.inclusions) && <div><h2 class={h2}>{tr('Included')}</h2><div class={rich} set:html={clean(trip.inclusions)} /></div>}
+          {hasHtml(trip.exclusions) && <div><h2 class={h2}>{tr('Not included')}</h2><div class={rich} set:html={clean(trip.exclusions)} /></div>}
+        </div>
+      )}
+
+      {
+        (departures.length > 0 || tiers.length > 0) && (
+          <>
+            <h2 class={h2}>{tr('Dates and prices')}</h2>
+            {departures.length > 0 && (
+              <table class="w-full text-left text-[13px]">
+                <thead class="text-[11px] tracking-[0.06em] text-ink-2 uppercase"><tr><th class="py-1">{tr('Dates')}</th><th class="py-1">{tr('Price')}</th><th class="py-1">{tr('Seats left')}</th></tr></thead>
+                <tbody>
+                  {departures.slice(0, 12).map((d) => (
+                    <tr class="border-t border-line"><td class="py-1.5">{formatDate(d.startDate, lang, true)} – {formatDate(d.endDate, lang, true)}</td><td>{formatPrice(d.price ?? trip.price, currency)}</td><td>{d.status === 'FULL' || d.availableSpots <= 0 ? tr('Full') : d.availableSpots}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {tiers.length > 0 && (
+              <p class="mt-3 text-[13px]"><span class="font-semibold">{tr('Price per traveller by group size:')} </span>{tiers.map((t) => `${t.label} ${t.price}`).join(' · ')}</p>
+            )}
+          </>
+        )
+      }
+
+      {bring?.length ? (
+        <>
+          <h2 class={h2}>{tr('What to bring')}</h2>
+          {Array.isArray(bring) ? <ul class="columns-2 list-disc pl-5 text-[13px]">{bring.map((b) => <li>{b}</li>)}</ul> : <div class={rich} set:html={clean(bring)} />}
+        </>
+      ) : null}
+      {info.map((i) => <>{i.title && <h2 class={h2}>{i.title}</h2>}<div class={rich} set:html={clean(i.content ?? i.description)} /></>)}
+
+      {
+        faqs.length > 0 && (
+          <>
+            <h2 class={h2}>{tr('Questions')}</h2>
+            {faqs.map((f) => (
+              <div class="mb-3 break-inside-avoid">
+                <p class="font-semibold">{f.q}</p>
+                <div class={rich} set:html={clean(f.a)} />
+              </div>
+            ))}
+          </>
+        )
+      }
+
+      <footer class="mt-10 border-t border-ink pt-3 text-[12px] text-ink-2">
+        <p>{[c?.name, c?.email, c?.phone, c?.website].filter(Boolean).join(' · ')}</p>
+        <p class="mt-0.5">Latest dates, prices and bookings: {url}</p>
+      </footer>
+    </main>
+    <script is:inline>
+      // Open the print dialog once the photos have loaded, so they're in the PDF.
+      addEventListener('load', () => setTimeout(() => print(), 300));
+    </script>
+  </body>
+</html>

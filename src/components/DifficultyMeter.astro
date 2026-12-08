@@ -1,0 +1,29 @@
+---
+/** Four bars filled to the level, coloured easy → extreme, with the level's name. */
+interface Props {
+  /** EASY | MODERATE | HARD | EXTREME (any case). */
+  level: string | null | undefined;
+  class?: string;
+}
+const LEVELS = ['EASY', 'MODERATE', 'HARD', 'EXTREME'];
+import { translator } from '../lib/i18n';
+const t = translator(Astro.locals.lang);
+const NAMES = [t('Easy'), t('Moderate'), t('Hard'), t('Extreme')];
+const n = LEVELS.indexOf(String(Astro.props.level ?? '').toUpperCase()) + 1;
+// Full class names so Tailwind finds them: [bar, label] per level.
+const tone = [
+  ['bg-easy', 'text-easy-ink'],
+  ['bg-moderate', 'text-moderate-ink'],
+  ['bg-hard', 'text-hard-ink'],
+  ['bg-extreme', 'text-extreme-ink'],
+][n - 1];
+---
+
+{
+  n > 0 && (
+    <p class:list={['flex items-center gap-2 text-[14px] font-medium', tone[1], Astro.props.class]}>
+      <span class="flex gap-0.5" aria-hidden="true">{LEVELS.map((_, i) => <span class:list={['h-3 w-1 rounded-full', i < n ? tone[0] : 'bg-line']} />)}</span>
+      {NAMES[n - 1]}
+    </p>
+  )
+}
